@@ -168,20 +168,70 @@ html.intro-on .intro {
   height: 1px;
   background: var(--hair);
 }
+.intro {
+  --intro-ms: 2.3s;
+}
+html.calm .intro {
+  --intro-ms: 1.2s;
+}
+/* The intro runs on the compositor (CSS transforms), so a busy main thread cannot freeze it. */
 .intro-fill {
   display: block;
   height: 1px;
-  width: calc(var(--p, 0) * 100%);
+  width: 100%;
   background: linear-gradient(90deg, var(--a1), var(--a2), var(--a3), var(--a4), var(--a5));
-  background-size: 760px 1px;
+  transform-origin: left;
+  transform: scaleX(0);
+  animation: intro-fill var(--intro-ms) cubic-bezier(0.45, 0, 0.2, 1) 0.15s forwards;
 }
+.intro-run {
+  position: absolute;
+  left: 0;
+  top: -5px;
+  width: 100%;
+  height: 11px;
+  animation: intro-run var(--intro-ms) cubic-bezier(0.45, 0, 0.2, 1) 0.15s forwards;
+}
+@keyframes intro-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes intro-run {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes intro-pulse {
+  from {
+    transform: scale(0.8);
+  }
+  to {
+    transform: scale(1.45);
+  }
+}
+@keyframes intro-pt {
+  to {
+    color: var(--ink);
+  }
+}
+.intro-points li {
+  animation: intro-pt 0.3s forwards;
+}
+.intro-points li:nth-child(2) { animation-delay: calc(var(--intro-ms) * 0.25); }
+.intro-points li:nth-child(3) { animation-delay: calc(var(--intro-ms) * 0.5); }
+.intro-points li:nth-child(4) { animation-delay: calc(var(--intro-ms) * 0.75); }
+.intro-points li:nth-child(5) { animation-delay: var(--intro-ms); }
 .intro-dot {
   position: absolute;
-  top: -5px;
-  left: calc(var(--p, 0) * 100%);
+  top: 0;
+  left: -5px;
+  animation: intro-pulse 0.7s ease-in-out infinite alternate;
   width: 11px;
   height: 11px;
-  margin-left: -5px;
   border-radius: 50%;
   background: #fff6e4;
   box-shadow:
@@ -203,12 +253,7 @@ html.intro-on .intro {
   text-transform: uppercase;
   color: var(--muted);
 }
-.intro-points li {
-  transition: color 0.4s;
-}
-.intro-points li.on {
-  color: var(--ink);
-}
+
 .intro-pct {
   margin: 30px 0 0;
   text-align: right;
@@ -460,6 +505,34 @@ html.is-paper .glow {
 .hud-route {
   min-width: 12ch;
   justify-content: center;
+}
+.hud-mode {
+  margin: 0;
+  border-top: 0;
+  border-bottom: 0;
+  border-right: 0;
+  border-left: 1px solid var(--hair);
+  border-radius: 0 999px 999px 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  transition: color 0.3s, background-color 0.3s;
+}
+.hud-mode b {
+  font-weight: 500;
+  color: var(--accent);
+  min-width: 4ch;
+  text-align: left;
+}
+.hud-mode:hover {
+  color: var(--ink);
+  background: rgba(239, 232, 218, 0.06);
+}
+html.is-paper .hud-mode {
+  color: var(--paper-muted);
 }
 .hud-dot {
   width: 6px;
@@ -1636,7 +1709,7 @@ html.motion .card[data-reveal].in {
     padding: 9px 10px;
   }
   .hud-name,
-  .hud-ms small {
+  .hud-ms {
     display: none;
   }
   .hud-cell:nth-child(2) {
@@ -1685,6 +1758,21 @@ html.motion .card[data-reveal].in {
   html.live .pane {
     align-items: flex-end;
     padding: 120px 20px 92px;
+  }
+  /* soft scrim so labels never sit on the bright floor line */
+  html.live .pane::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 60%;
+    background: linear-gradient(to bottom, rgba(20, 18, 16, 0) 0%, rgba(20, 18, 16, 0.72) 14%, rgba(20, 18, 16, 0.86) 100%);
+    pointer-events: none;
+  }
+  html.live .pane .copy,
+  html.live .pane .slip {
+    position: relative;
   }
   html.live .hero-pane {
     padding-top: 104px;
@@ -1778,14 +1866,110 @@ html.reduce .slip-ticker span {
   padding-left: 0;
   animation: none;
 }
-/* Reduced motion: no movement anywhere */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001s !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001s !important;
-    transition-delay: 0s !important;
+/* Motion OFF: nothing moves */
+html.reduce *,
+html.reduce *::before,
+html.reduce *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+html.calm .glow {
+  display: none;
+}
+
+/* flat page line drawings (no WebGL) */
+.art {
+  display: none;
+}
+html:not(.live) .pane .art {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+html:not(.live) .has-art .still {
+  display: none;
+}
+.art path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+html.motion .art path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 1.5s var(--ease) calc(var(--k, 0) * 22ms);
+}
+html.motion .pane.in .art path {
+  stroke-dashoffset: 0;
+}
+.art .flow {
+  stroke: #fff6e4;
+  stroke-width: 2.2;
+  opacity: 0.85;
+}
+html.motion .art .flow {
+  stroke-dasharray: 0.05 0.95;
+  stroke-dashoffset: 1;
+  transition: none;
+}
+html.motion .pane.in .art .flow {
+  animation: art-flow 3.2s linear infinite;
+}
+html.motion .pane.in .art {
+  animation: art-float 5s ease-in-out infinite alternate;
+}
+html.calm .pane.in .art .flow {
+  animation-duration: 6s;
+}
+html.calm .pane.in .art {
+  animation: none;
+}
+html.reduce .art .flow {
+  display: none;
+}
+@keyframes art-flow {
+  from {
+    stroke-dashoffset: 1;
   }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes art-float {
+  from {
+    transform: translateY(-5px);
+  }
+  to {
+    transform: translateY(5px);
+  }
+}
+
+/* diagnostics */
+.diag {
+  margin: 28px 0 0;
+  font: 400 10.5px/1.5 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--paper-muted);
+  word-break: break-word;
+}
+.diag-overlay {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  top: max(4px, env(safe-area-inset-top));
+  z-index: 400;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #9fe0a0;
+  font: 400 10px/1.4 var(--mono);
+  white-space: pre-wrap;
+  pointer-events: none;
 }

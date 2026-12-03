@@ -90,6 +90,7 @@ void main() {
   float a = texture2D(uAtlas, uv).r * vA;
   if (a < 0.01) discard;
   gl_FragColor = vec4(vC, a);
+  #include <colorspace_fragment>
 }`;
 
 function glyphMat(vert, uniforms) {
@@ -355,7 +356,10 @@ export function streaks(count) {
     fragmentShader: /* glsl */ `
     uniform vec3 uColor;
     varying float vA;
-    void main() { gl_FragColor = vec4(uColor, vA); }`,
+    void main() {
+      gl_FragColor = vec4(uColor, vA);
+      #include <colorspace_fragment>
+    }`,
     transparent: true,
     depthWrite: false,
     depthTest: false,
@@ -367,15 +371,19 @@ export function streaks(count) {
 }
 
 // ------------------------------------------------------------ static world
-export function worldLines(rail, landmarkZs) {
+export function worldLines(rail, landmarkZs, parts = ['grid', 'guides', 'rail', 'gates', 'slips']) {
   const out = {};
+  const want = (n) => parts.includes(n);
   // ground grid, recentred on the camera each frame
+  if (want('grid')) {
   const G = new Lines(mix3(INK, [0.3, 0.27, 0.22], 0.5));
   for (let x = -45; x <= 45; x += 3) G.seg(x, 0, 30, x, 0, -90);
   for (let z = 30; z >= -90; z -= 3) G.seg(-45, 0, z, 45, 0, z);
   out.grid = G.mesh(lineMat({ opacity: 0.26, near: 6, far: 48, shimmer: 0 }));
+  }
 
   // long converging guides, recentred too
+  if (want('guides')) {
   const U = new Lines(INK);
   const r = rng(13);
   for (let i = 0; i < 40; i++) {
@@ -394,8 +402,10 @@ export function worldLines(rail, landmarkZs) {
     U.poly(pts);
   }
   out.guides = U.mesh(lineMat({ opacity: 0.26, near: 20, far: 230, shimmer: 0.3 }));
+  }
 
   // ink rail with ruler ticks, coloured through the stop accents
+  if (want('rail')) {
   const RL = new Lines(INK);
   const pts = [];
   for (let rr = R0; rr <= R1; rr += 0.01) {
@@ -416,8 +426,10 @@ export function worldLines(rail, landmarkZs) {
     }
   }
   out.rail = RL.mesh(lineMat({ opacity: 0.5, near: 25, far: 160, shimmer: 0.25 }));
+  }
 
   // signal gates over the rail between stops
+  if (want('gates')) {
   const S = new Lines(INK);
   for (let rr = -1.375; rr < 7.2; rr += 0.25) {
     const f = rr - Math.floor(rr);
@@ -441,8 +453,10 @@ export function worldLines(rail, landmarkZs) {
     }
   }
   out.gates = S.mesh(lineMat({ opacity: 0.7, near: 18, far: 150, shimmer: 0.35 }));
+  }
 
   // floating paper slips with lines of text
+  if (want('slips')) {
   const P = new Lines(INK);
   const r2 = rng(17);
   let made = 0;
@@ -482,6 +496,7 @@ export function worldLines(rail, landmarkZs) {
     made++;
   }
   out.slips = P.mesh(lineMat({ opacity: 0.3, near: 16, far: 110, float: 0.35, shimmer: 0.2 }));
+  }
   return out;
 }
 

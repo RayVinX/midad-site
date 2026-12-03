@@ -227,8 +227,15 @@ async function flatPass(tag, opts, init) {
     await page.screenshot({ path: join(outDir, `${tag}-${sel.replace(/[#.]/g, '')}.png`) });
   }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  report.passes.push({ tag, cls, overflow, errors });
-  console.log(tag, cls, overflow, errors);
+  // idle motion check on a stop
+  await goEl(page, '#stop-04', 2200);
+  const a = await page.screenshot();
+  await page.waitForTimeout(700);
+  const b = await page.screenshot({ path: join(outDir, `${tag}-stop-04.png`) });
+  const idlePct = await diff(page, a, b);
+  const line = await page.evaluate(() => document.querySelector('[data-diag]')?.textContent);
+  report.passes.push({ tag, cls, overflow, idlePct, line, errors });
+  console.log(tag, cls, 'overflow', overflow, 'idle%', idlePct, line, errors);
   await context.close();
 }
 
@@ -254,7 +261,10 @@ try {
   await journey('d', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   if (!quick) {
     await journey('m', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-    await flatPass('reduced', { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    // OS reduced motion -> CALM: the scene still runs
+    await flatPass('calm', { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    // motion OFF chosen in the HUD -> static flat page
+    await flatPass('off', { viewport: { width: 1440, height: 900 } }, () => localStorage.setItem('midad-motion', 'off'));
     await flatPass('nogl', { viewport: { width: 1440, height: 900 } }, () => {
       const orig = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (type, ...rest) {

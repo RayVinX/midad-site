@@ -9,24 +9,27 @@
     <meta name="theme-color" content="#141210" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Cpath%20d='M16%203C16%203%207%2014%207%2020a9%209%200%200%200%2018%200C25%2014%2016%203%2016%203Z'%20fill='%23F0C27A'/%3E%3C/svg%3E" type="image/svg+xml" />
     <script>
-      // Before first paint: pick the mode and the saved paper theme.
+      // Before first paint: motion mode (FULL / CALM / OFF), WebGL check, paper theme.
       (function () {
         var r = document.documentElement;
         r.className = 'js';
-        var t = null;
-        try { t = localStorage.getItem('midad-theme'); } catch (e) {}
+        var t = null, m = null;
+        try { t = localStorage.getItem('midad-theme'); m = localStorage.getItem('midad-motion'); } catch (e) {}
         r.setAttribute('data-theme', t === 'night' ? 'night' : 'light');
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (m !== 'full' && m !== 'calm' && m !== 'off') m = reduce ? 'calm' : 'full';
         var gl = false;
-        if (!reduce) {
+        if (m !== 'off') {
           try {
             var c = document.createElement('canvas');
             gl = !!(window.WebGL2RenderingContext && c.getContext('webgl2'));
           } catch (e) { gl = false; }
         }
-        r.classList.add(reduce ? 'reduce' : 'motion');
-        r.classList.add(gl ? 'live' : 'flat');
-        if (!reduce) r.classList.add('intro-on');
+        var q = location.search;
+        var jump = /[?&]debug/.test(q) && /[?&]t=/.test(q);
+        r.classList.add('mode-' + m, m === 'off' ? 'reduce' : 'motion', gl ? 'live' : 'flat');
+        if (m === 'calm') r.classList.add('calm');
+        if (m !== 'off' && !jump) r.classList.add('intro-on');
       })();
     </script>
   </head>
@@ -39,7 +42,7 @@
         <p class="intro-word">Sending.</p>
         <div class="intro-track">
           <span class="intro-line"><span class="intro-fill"></span></span>
-          <span class="intro-dot"></span>
+          <span class="intro-run"><span class="intro-dot"></span></span>
           <ol class="intro-points">
             <li>Phone</li><li>Air</li><li>Mac</li><li>Work</li><li>Back</li>
           </ol>
@@ -59,11 +62,12 @@
         <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C16 3 7 14 7 20a9 9 0 0 0 18 0C25 14 16 3 16 3Z" /></svg>
         <span>midad</span>
       </a>
-      <div class="hud" aria-hidden="true">
-        <span class="hud-cell hud-name"><i class="hud-dot"></i>Midad · phone &gt; Mac</span>
-        <span class="hud-cell hud-hop"><b data-hop>0.00</b> of 1 trip</span>
-        <span class="hud-cell hud-ms"><b data-ms>--</b> ms <small>demo</small></span>
-        <span class="hud-cell hud-route" data-route>Wi-Fi</span>
+      <div class="hud">
+        <span class="hud-cell hud-name" aria-hidden="true"><i class="hud-dot"></i>Midad · phone &gt; Mac</span>
+        <span class="hud-cell hud-hop" aria-hidden="true"><b data-hop>0.00</b> of 1 trip</span>
+        <span class="hud-cell hud-ms" aria-hidden="true"><b data-ms>--</b> ms <small>demo</small></span>
+        <span class="hud-cell hud-route" data-route aria-hidden="true">Wi-Fi</span>
+        <button class="hud-cell hud-mode" type="button" data-mode-btn aria-label="Motion: full. Change motion mode">motion <b data-mode>full</b></button>
       </div>
       <nav class="nav" aria-label="Main">
         <a class="btn-nav" href="#features" data-scramble>Features</a>
@@ -457,6 +461,7 @@ bluetooth   ~o~~~~~~~~~~~~&gt;
         <button id="theme-toggle" class="btn-ghost" type="button">Dark mode</button>
         <a class="foot-top" href="#top">Back to top</a>
       </div>
+      <div class="wrap"><p class="diag" data-diag>build</p></div>
     </footer>
 
     <!-- Bottom rail: seven stations -->

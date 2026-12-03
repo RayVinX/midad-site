@@ -7,11 +7,18 @@ import './style.css';
 import Lenis from 'lenis';
 import { initTheme } from './theme.js';
 import { initCards } from './cards.js';
+import { DEBUG, diag, initDiag } from './diag.js';
 
+import { initFlatArt } from './flat.js';
+
+initDiag();
 const root = document.documentElement;
-if (!root.classList.contains('motion') && !root.classList.contains('reduce')) root.classList.add('motion', 'flat');
+if (!root.classList.contains('motion') && !root.classList.contains('reduce')) root.classList.add('motion', 'flat', 'mode-full');
 let LIVE = root.classList.contains('live');
 const MOTION = root.classList.contains('motion');
+const MODES = ['full', 'calm', 'off'];
+let MODE = MODES.find((m) => root.classList.contains(`mode-${m}`)) || 'full';
+const isCalm = () => MODE === 'calm';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -39,7 +46,10 @@ const state = {
   blotX: innerWidth / 2,
   blotY: innerHeight / 2,
   frameMs: 0,
+  calm: MODE === 'calm',
 };
+diag.mode = MODE.toUpperCase();
+diag.scene = LIVE ? 'loading' : MOTION ? 'flat (no WebGL2)' : 'off';
 window.__midad = state; // read-only diagnostics for the screenshot script
 
 // ------------------------------------------------------------ scroll
@@ -97,7 +107,19 @@ function yForStop(i) {
   return anchors[i + 1] ? anchors[i + 1][0] : 0;
 }
 measure();
-window.addEventListener('resize', () => requestAnimationFrame(measure));
+// debounced; iOS address-bar height changes do not re-measure the whole page
+let mW = innerWidth;
+let mH = innerHeight;
+let mT = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(mT);
+  mT = setTimeout(() => {
+    if (innerWidth === mW && Math.abs(innerHeight - mH) < 120) return;
+    mW = innerWidth;
+    mH = innerHeight;
+    measure();
+  }, 200);
+});
 document.fonts?.ready.then(measure);
 window.addEventListener('load', measure);
 
@@ -159,7 +181,8 @@ function paneTarget(p, t) {
 }
 
 function updatePanes(dt, t) {
-  const k = 1 - Math.exp(-dt * 6.5);
+  const calmNow = isCalm();
+  const k = 1 - Math.exp(-dt * (calmNow ? 4 : 6.5));
   for (const p of panes) {
     let target = paneTarget(p, t);
     if (!introDone) target = 0;
@@ -181,7 +204,11 @@ function updatePanes(dt, t) {
       part.last = q;
       const s = part.node.style;
       const ev = easeOut(v);
-      if (part.kind === 'line') {
+      if (calmNow) {
+        s.transform = `translate3d(0, ${((1 - ev) * 8 * dir).toFixed(1)}px, 0)`;
+        s.opacity = v.toFixed(3);
+        s.filter = 'none';
+      } else if (part.kind === 'line') {
         s.transform = `translate3d(0, ${((1 - ev) * 108 * dir).toFixed(2)}%, 0)`;
         s.opacity = (0.2 + 0.8 * v).toFixed(3);
         s.filter = v > 0.995 ? 'none' : `blur(${((1 - v) * 10).toFixed(1)}px)`;
@@ -367,7 +394,7 @@ $$('[data-scramble]').forEach((a) => {
   span.textContent = text;
   a.replaceChild(span, node);
   a.setAttribute('aria-label', a.textContent.replace(/[↓→↑]/g, '').trim());
-  a.addEventListener('mouseenter', () => scramble(span, text, 420));
+  a.addEventListener('mouseenter', () => !isCalm() && scramble(span, text, 420));
 });
 
 // ------------------------------------------------------------ message slip
@@ -436,6 +463,7 @@ function startSlip() {
   flap(via, VIA[0], 520);
   if (MOTION)
     setInterval(() => {
+      if (isCalm()) return;
       viaI = (viaI + 1) % VIA.length;
       flap(via, VIA[viaI]);
     }, 3400);
@@ -489,7 +517,7 @@ let ty = gy;
 window.addEventListener(
   'pointermove',
   (e) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || isCalm()) return;
     tx = e.clientX;
     ty = e.clientY;
     state.px = (e.clientX / innerWidth) * 2 - 1;
@@ -501,21 +529,21 @@ window.addEventListener(
 document.addEventListener('mouseleave', () => glow.classList.remove('on'));
 
 // ------------------------------------------------------------ intro
+// The bar and dot run as CSS animations (compositor), so they keep moving
+// even while the scene is being built. JS only decides when to lift, on timers.
 const intro = $('.intro');
 let introDone = !root.classList.contains('intro-on');
-const ready = { fonts: 0, scene: LIVE ? 0 : 1, frame: LIVE ? 0 : 1 };
-document.fonts?.ready.then(() => (ready.fonts = 1));
-if (!document.fonts) ready.fonts = 1;
+const ready = { hero: LIVE ? 0 : 1 };
 const introStart = performance.now();
-let introShown = 0;
 const introPct = $('[data-pct]');
-const introPts = $$('.intro-points li');
-const INTRO_MS = 2300;
+const INTRO_MS = isCalm() ? 1200 : 2300;
+const INTRO_MAX = isCalm() ? 2600 : 3800;
 function liftIntro() {
   if (introDone) return;
   introDone = true;
   intro.classList.add('is-out');
   state.introAt = performance.now() / 1000;
+  diag.introMs = Math.round(performance.now() - diag.t0);
   lenis?.start();
   setTimeout(() => {
     root.classList.remove('intro-on');
@@ -534,62 +562,142 @@ if (introDone) {
     if (performance.now() - introStart > 250) liftIntro();
   };
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, skip, { once: true, passive: true }));
-}
-function updateIntro(now) {
-  if (introDone) return;
-  const r = 0.2 + ready.fonts * 0.2 + ready.scene * 0.3 + ready.frame * 0.3;
-  const forced = now - introStart > 6000 ? 1 : r;
-  const timeCap = clamp((now - introStart) / INTRO_MS);
-  const target = Math.min(forced, timeCap);
-  introShown += (target - introShown) * 0.12;
-  if (target >= 1 && introShown > 0.995) introShown = 1;
-  intro.style.setProperty('--p', introShown.toFixed(4));
-  introPct.textContent = String(Math.round(introShown * 100)).padStart(2, '0');
-  introPts.forEach((li, i) => li.classList.toggle('on', introShown >= i / 4 - 0.01));
-  if (introShown >= 1) setTimeout(liftIntro, 180);
+  const poll = setInterval(() => {
+    const el = performance.now() - introStart;
+    // percent: time-based, held at 92 until the hero scene is ready
+    const pct = Math.min(el / INTRO_MS, ready.hero ? 1 : 0.92);
+    if (introPct) introPct.textContent = String(Math.round(pct * 100)).padStart(2, '0');
+    if ((el >= INTRO_MS && ready.hero) || el >= INTRO_MAX) {
+      clearInterval(poll);
+      if (introPct) introPct.textContent = '100';
+      setTimeout(liftIntro, 120);
+    }
+  }, 100);
 }
 
 // ------------------------------------------------------------ scene
+// FULL start -> on failure retry once plain (no bloom, DPR 1) on a fresh canvas -> flat.
 let scene = null;
-function toFlat() {
+let plainTried = false;
+let canvas = $('#scene');
+function toFlat(reason) {
   LIVE = false;
+  scene?.dispose?.();
+  scene = null;
   root.classList.remove('live', 'scene-on');
   root.classList.add('flat');
-  ready.scene = 1;
-  ready.frame = 1;
+  ready.hero = 1;
+  diag.scene = 'flat (fallback)';
+  if (reason) diag.error = String(reason).slice(0, 120);
   $$('.pane').forEach((el) => {
     el.removeAttribute('style');
     $$('*', el).forEach((n) => n.removeAttribute('style'));
     io.observe(el);
   });
+  initFlatArt();
   requestAnimationFrame(measure);
 }
+function freshCanvas() {
+  const c = canvas.cloneNode(false);
+  canvas.replaceWith(c);
+  canvas = c;
+  return c;
+}
+let lostTimer = 0;
+state.onContextLost = () => {
+  diag.scene = 'context lost';
+  clearTimeout(lostTimer);
+  // iOS usually restores; if not, rebuild on a new canvas
+  lostTimer = setTimeout(() => {
+    if (scene && scene.lost) restart('context not restored', true);
+  }, 3000);
+};
+state.onContextRestored = () => {
+  clearTimeout(lostTimer);
+  diag.scene = scene?.plain ? 'live (plain)' : 'live';
+};
+async function startScene(plain) {
+  const c0 = performance.now();
+  diag.scene = plain ? 'loading (plain)' : 'loading';
+  const mod = await import('./scene/index.js');
+  const s = await mod.createScene({
+    canvas: plain ? freshCanvas() : canvas,
+    state,
+    plain,
+    onFirstFrame: () => {
+      ready.hero = 1;
+      root.classList.add('scene-on');
+    },
+  });
+  diag.createMs = Math.round(performance.now() - c0);
+  diag.steps = s.steps;
+  diag.scene = plain ? 'live (plain)' : 'live';
+  diag.gpu = state.gpu || '';
+  scene = s;
+}
+function restart(reason, forcePlain) {
+  console.warn('3D scene problem:', reason);
+  diag.error = String(reason).slice(0, 120);
+  scene?.dispose?.();
+  scene = null;
+  if (!plainTried || forcePlain) {
+    plainTried = true;
+    startScene(true).catch((err) => toFlat(err?.message || err));
+  } else toFlat(reason);
+}
 if (LIVE) {
-  import('./scene/index.js')
-    .then((mod) => {
-      ready.scene = 1;
-      return mod.createScene({
-        canvas: $('#scene'),
-        state,
-        onFirstFrame: () => {
-          ready.frame = 1;
-          root.classList.add('scene-on');
-        },
-      });
-    })
-    .then((s) => {
-      scene = s;
-      state.segments = s.segments;
-      state.switches = s.switches;
-    })
-    .catch((err) => {
-      console.warn('3D scene unavailable, showing the flat page.', err?.message || err);
-      toFlat();
-    });
+  startScene(false).catch((err) => restart(err?.message || err));
+}
+if (!LIVE) initFlatArt();
+
+// ------------------------------------------------------------ motion mode control
+const modeBtn = $('[data-mode-btn]');
+const modeLabel = $('[data-mode]');
+function showMode() {
+  if (modeLabel) modeLabel.textContent = MODE;
+  modeBtn?.setAttribute('aria-label', `Motion: ${MODE}. Change motion mode`);
+  diag.mode = MODE.toUpperCase();
+}
+showMode();
+modeBtn?.addEventListener('click', () => {
+  const next = MODES[(MODES.indexOf(MODE) + 1) % MODES.length];
+  try {
+    localStorage.setItem('midad-motion', next);
+  } catch {
+    /* not saved, still applies now */
+  }
+  if (next === 'off' || MODE === 'off') {
+    location.reload();
+    return;
+  }
+  MODE = next;
+  state.calm = MODE === 'calm';
+  root.classList.remove('mode-full', 'mode-calm');
+  root.classList.add(`mode-${MODE}`);
+  root.classList.toggle('calm', MODE === 'calm');
+  if (MODE === 'calm') {
+    state.px = 0;
+    state.py = 0;
+  }
+  showMode();
+});
+
+// ?debug&t=0.37 jumps to that point of the trip (0 = start, 1 = arrival)
+const jumpT = DEBUG ? parseFloat(new URLSearchParams(location.search).get('t')) : NaN;
+if (!Number.isNaN(jumpT)) {
+  const go = () => {
+    measure();
+    window.scrollTo(0, jumpT > 1.05 ? document.documentElement.scrollHeight : state.yAt(jumpT * 7));
+    lenis?.resize?.();
+  };
+  setTimeout(go, 300);
+  window.addEventListener('load', () => setTimeout(go, 200));
 }
 
 // ------------------------------------------------------------ main loop
 let last = performance.now();
+let fpsN = 0;
+let fpsT = performance.now();
 function loop(now) {
   const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
   last = now;
@@ -600,7 +708,14 @@ function loop(now) {
   if (Math.abs(raw - state.t) < 1e-4) state.t = raw;
   const t = state.t;
 
-  updateIntro(now);
+  fpsN++;
+  if (now - fpsT > 1000) {
+    diag.fps = Math.round((fpsN * 1000) / (now - fpsT));
+    fpsN = 0;
+    fpsT = now;
+    diag.bloom = state.bloom || '-';
+    diag.gpu = state.gpu || diag.gpu;
+  }
   if (LIVE) {
     updatePanes(dt, t);
     updateBlot(t);
@@ -620,11 +735,9 @@ function loop(now) {
 
   if (scene && LIVE && !document.hidden && !paper) {
     try {
-      scene.frame(dt, now / 1000);
+      scene.frame(dt);
     } catch (err) {
-      console.warn('3D frame failed, showing the flat page.', err?.message || err, err?.stack);
-      scene = null;
-      toFlat();
+      restart(`frame: ${err?.message || err}`);
     }
   }
   requestAnimationFrame(loop);

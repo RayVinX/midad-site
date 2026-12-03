@@ -872,7 +872,7 @@ export function lmTune(accent) {
       km.mat.uniforms.uOpacity.value = clamp(r * 2 - 0.8, 0, 1);
       const wave = smoothstep(ctx.d, -0.42, 0.3) * 1.25;
       ft += ctx.dt;
-      if (ft > 0.18) {
+      if (ft > 0.18 && !ctx.calm) {
         ft = 0;
         flick[Math.floor(rnd() * items.length)] = 0.7;
       }

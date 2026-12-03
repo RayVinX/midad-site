@@ -223,6 +223,7 @@ varying float vEdge;
 void main() {
   vec3 c = vC * (1.0 + vEdge * 3.0) + vEdge * 0.35;
   gl_FragColor = vec4(c, vA);
+  #include <colorspace_fragment>
 }`;
 
 export function lineMat({ opacity = 1, near = 40, far = 150, float = 0, shimmer = 0.18, reveal = 1 } = {}) {
