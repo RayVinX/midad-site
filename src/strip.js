@@ -6,7 +6,6 @@ export function initStrip() {
   const stops = [...document.querySelectorAll('.stop')];
   const marks = [...strip.querySelectorAll('.marks a')];
   const count = strip.querySelector('[data-count]');
-  const onScreen = new Set();
 
   const setCurrent = (index) => {
     marks.forEach((link, i) => {
@@ -16,17 +15,33 @@ export function initStrip() {
     if (count) count.textContent = `${String(index + 1).padStart(2, '0')} / ${String(stops.length).padStart(2, '0')}`;
   };
 
-  // Visible at all: any stop intersecting the viewport.
-  const visibility = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) onScreen.add(entry.target);
-        else onScreen.delete(entry.target);
-      }
-      strip.classList.toggle('is-visible', onScreen.size > 0);
-    },
-    { threshold: 0 },
-  );
+  // Visible only inside the journey: hidden while the hero is on screen and after the last stop.
+  const hero = document.querySelector('.hero');
+  const lastStop = stops[stops.length - 1];
+  let queued = false;
+  const checkVisible = () => {
+    queued = false;
+    const vh = window.innerHeight;
+    const heroGone = !hero || hero.getBoundingClientRect().bottom <= vh * 0.2;
+    const notEnded = lastStop.getBoundingClientRect().bottom > vh * 0.55;
+    strip.classList.toggle('is-visible', heroGone && notEnded);
+  };
+  const queueCheck = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(checkVisible);
+  };
+  window.addEventListener('scroll', queueCheck, { passive: true });
+  window.addEventListener('resize', queueCheck);
+  checkVisible();
+
+  // Clicking a marker: the scene (if running) smooth-scrolls to the middle of that stop.
+  marks.forEach((link, i) => {
+    link.addEventListener('click', (event) => {
+      const goto = new CustomEvent('midad:goto', { cancelable: true, detail: { index: i } });
+      if (!document.dispatchEvent(goto)) event.preventDefault();
+    });
+  });
 
   // Current stop: the one crossing the middle band of the viewport.
   const current = new IntersectionObserver(
@@ -38,9 +53,6 @@ export function initStrip() {
     { rootMargin: '-45% 0px -45% 0px', threshold: 0 },
   );
 
-  stops.forEach((stop) => {
-    visibility.observe(stop);
-    current.observe(stop);
-  });
+  stops.forEach((stop) => current.observe(stop));
   setCurrent(0);
 }

@@ -97,6 +97,12 @@
             <h2 id="stop-03-title">It finds a way.</h2>
             <p class="body">Wi-Fi, direct link, WireGuard, Bluetooth.</p>
             <ul class="tags"><li>4 routes</li><li>QR pairing</li><li>WireGuard beta</li></ul>
+            <ol class="routes" aria-label="Routes (demo values)">
+              <li data-route="0"><span>Wi-Fi</span><b data-ms>-- ms</b></li>
+              <li data-route="1"><span>Direct</span><b data-ms>-- ms</b></li>
+              <li data-route="2"><span>WireGuard</span><b data-ms>-- ms</b></li>
+              <li data-route="3"><span>Bluetooth</span><b data-ms>-- ms</b></li>
+            </ol>
           </div>
           <pre class="stop-art" aria-hidden="true">
 ROUTE         STREAM            ms
@@ -170,11 +176,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
           <pre class="stop-art" aria-hidden="true">   +-----------------------------+
    | LAB                         |
    |                             |
-   |  [#.] memory          on    |
-   |  [.#] shell exports   off   |
-   |  [#.] read aloud      on    |
-   |  [.#] regenerate      off   |
-   |  [#.] code boxes      on    |
+   |  [#.] retries            2  |
+   |  [#.] stream stall      30s |
+   |  [#.] parallel tools    on  |
+   |  [#.] read cache        on  |
+   |  [#.] repeat guard       4  |
+   |  [.#] docker sandbox    off |
    |                             |
    |  preset: Recommended        |
    +-----------------------------+

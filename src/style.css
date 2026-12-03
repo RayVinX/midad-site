@@ -1,5 +1,6 @@
 /* Tokens from design/tokens.json (Waraq: "color" light and night). */
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
   --desk: #E9E3D6;
   --paper: #F6F1E7;
@@ -106,19 +107,24 @@ a {
   padding-inline: 16px;
 }
 
-/* Canvas hook for the later 3D scene. Hidden until html.has-scene is set. */
+/* Canvas for the 3D scene. Hidden until html.has-scene is set. */
 #scene {
   display: none;
   position: fixed;
   inset: 0;
   inline-size: 100vw;
   block-size: 100vh;
+  block-size: 100lvh;
   z-index: 0;
   pointer-events: none;
 }
 
 html.has-scene #scene {
   display: block;
+}
+
+html.has-scene #scene.is-off {
+  visibility: hidden;
 }
 
 html.has-scene .stop-art {
@@ -128,6 +134,135 @@ html.has-scene .stop-art {
 html.has-scene .stop,
 html.has-scene .hero {
   background: transparent;
+}
+
+html.has-scene .features,
+html.has-scene .fits,
+html.has-scene .notes,
+html.has-scene .get {
+  background: var(--paper);
+}
+
+/* Scene is running: tall stops, sticky text on one side. */
+html.has-scene .stop {
+  overflow-x: clip;
+  min-block-size: 150vh;
+  padding-block: 0;
+  border-block-start: 0;
+}
+
+html.has-scene .stop-inner {
+  position: sticky;
+  inset-block-start: 0;
+  block-size: 100vh;
+  block-size: 100svh;
+  align-items: center;
+  pointer-events: none;
+}
+
+html.has-scene .stop-text {
+  will-change: opacity, transform;
+  pointer-events: auto;
+  max-inline-size: 30rem;
+  opacity: 0;
+}
+
+html.has-scene .stop h2 {
+  transform-origin: 0 60%;
+  will-change: transform;
+}
+
+.routes {
+  display: none;
+}
+
+html.has-scene .routes {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  margin-block-start: 20px;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+html.has-scene .routes li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-small);
+  color: var(--ink3);
+}
+
+html.has-scene .routes li.is-active {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+html.has-scene .routes b {
+  font-weight: 500;
+  min-inline-size: 6ch;
+  text-align: end;
+}
+
+html.lenis,
+html.lenis body {
+  scroll-behavior: auto;
+}
+
+/* The ink wipe flips the page to night colours at the matching moment. */
+html.ink-dark {
+  color-scheme: dark;
+  --desk: #141210;
+  --paper: #1D1A16;
+  --sheet: #272320;
+  --rule: #3A342D;
+  --edge: #857B6C;
+  --ink: #EFE8DA;
+  --ink2: #C4BBAA;
+  --ink3: #A39A8B;
+  --accent: #A9B8F0;
+  --on-accent: #141210;
+}
+
+html.has-scene .stop,
+html.has-scene .strip {
+  transition: color 0.2s linear;
+}
+
+@media (max-width: 819px) {
+  html.has-scene .stop-inner {
+    align-items: end;
+    padding-block-end: calc(var(--strip-h) + 12px);
+  }
+  html.has-scene .stop-text {
+    padding: 14px 16px;
+    border-radius: var(--r-card);
+    background: color-mix(in srgb, var(--paper) 78%, transparent);
+    max-inline-size: none;
+  }
+  html.has-scene .stop h2 {
+    font-size: clamp(26px, 8vw, 36px);
+    margin-block: 6px 8px;
+  }
+  html.has-scene .stop .body {
+    font-size: 16px;
+  }
+  html.has-scene .tags {
+    margin-block-start: 12px;
+  }
+  html.has-scene .routes {
+    margin-block-start: 12px;
+    font-size: 13px;
+  }
+  html.has-scene .routes li {
+    padding: 3px 10px;
+  }
+  html.has-scene .stop-cta {
+    margin-block-start: 14px;
+  }
 }
 
 main,

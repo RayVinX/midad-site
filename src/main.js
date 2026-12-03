@@ -11,4 +11,32 @@ initTheme();
 initStrip();
 initCards();
 
-// scene: import('./scene/index.js') goes here
+// Progressive enhancement: the 3D journey loads only when it can work well.
+function canUseScene() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadScene() {
+  import('./scene/index.js')
+    .then((mod) => mod.startScene())
+    .catch(() => {
+      document.documentElement.classList.remove('has-scene');
+    });
+}
+
+if (canUseScene()) {
+  // Wait until the hero has painted, then until the browser is idle.
+  requestAnimationFrame(() => {
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 200));
+    idle(loadScene, { timeout: 1500 });
+  });
+}
