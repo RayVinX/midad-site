@@ -2,227 +2,271 @@
 <html lang="en" class="no-js">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Midad: ask from your phone</title>
     <meta name="description" content="Midad: ask from your phone. Your Mac does the work. Free, no account." />
-    <meta name="color-scheme" content="light dark" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Cpath%20d='M16%203C16%203%207%2014%207%2020a9%209%200%200%200%2018%200C25%2014%2016%203%2016%203Z'%20fill='%231E1B16'/%3E%3C/svg%3E" type="image/svg+xml" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#141210" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Cpath%20d='M16%203C16%203%207%2014%207%2020a9%209%200%200%200%2018%200C25%2014%2016%203%2016%203Z'%20fill='%23F0C27A'/%3E%3C/svg%3E" type="image/svg+xml" />
     <script>
-      // Set the theme before first paint: saved choice first, then system preference.
+      // Before first paint: pick the mode and the saved paper theme.
       (function () {
+        var r = document.documentElement;
+        r.className = 'js';
         var t = null;
         try { t = localStorage.getItem('midad-theme'); } catch (e) {}
-        if (t !== 'light' && t !== 'night') {
-          t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'light';
+        r.setAttribute('data-theme', t === 'night' ? 'night' : 'light');
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var gl = false;
+        if (!reduce) {
+          try {
+            var c = document.createElement('canvas');
+            gl = !!(window.WebGL2RenderingContext && c.getContext('webgl2'));
+          } catch (e) { gl = false; }
         }
-        document.documentElement.setAttribute('data-theme', t);
+        r.classList.add(reduce ? 'reduce' : 'motion');
+        r.classList.add(gl ? 'live' : 'flat');
+        if (!reduce) r.classList.add('intro-on');
       })();
     </script>
   </head>
   <body>
+    <a class="skip-link" href="#features">Skip to features</a>
+
+    <!-- Intro: plays once, lifts away into the hero -->
+    <div class="intro" aria-hidden="true">
+      <div class="intro-inner">
+        <p class="intro-word">Sending.</p>
+        <div class="intro-track">
+          <span class="intro-line"><span class="intro-fill"></span></span>
+          <span class="intro-dot"></span>
+          <ol class="intro-points">
+            <li>Phone</li><li>Air</li><li>Mac</li><li>Work</li><li>Back</li>
+          </ol>
+        </div>
+        <p class="intro-pct"><span data-pct>00</span> %</p>
+      </div>
+    </div>
+
     <canvas id="scene" aria-hidden="true"></canvas>
+    <svg class="blot" aria-hidden="true" focusable="false"><g class="blot-ink"></g><g class="blot-paper"></g></svg>
+    <div class="callouts" aria-hidden="true"></div>
+    <div class="glow" aria-hidden="true"></div>
+
+    <!-- Top bar: wordmark, HUD readouts, navigation -->
+    <header class="top">
+      <a class="brand" href="#top" aria-label="Midad, back to the start">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3C16 3 7 14 7 20a9 9 0 0 0 18 0C25 14 16 3 16 3Z" /></svg>
+        <span>midad</span>
+      </a>
+      <div class="hud" aria-hidden="true">
+        <span class="hud-cell hud-name"><i class="hud-dot"></i>Midad · phone &gt; Mac</span>
+        <span class="hud-cell hud-hop"><b data-hop>0.00</b> of 1 trip</span>
+        <span class="hud-cell hud-ms"><b data-ms>--</b> ms <small>demo</small></span>
+        <span class="hud-cell hud-route" data-route>Wi-Fi</span>
+      </div>
+      <nav class="nav" aria-label="Main">
+        <a class="btn-nav" href="#features" data-scramble>Features</a>
+        <a class="btn-nav" href="#fits" data-scramble>How it fits</a>
+        <a class="btn-nav is-fill" href="#get" data-scramble>Get Midad</a>
+        <a class="btn-nav is-dashed" href="#features" data-scramble>Skip the trip <span aria-hidden="true">↓</span></a>
+      </nav>
+    </header>
 
     <main>
-      <!-- 1. Hero -->
+      <!-- Hero -->
       <section class="hero" id="top" aria-labelledby="hero-title">
-        <h1 id="hero-title" class="sr-only">Midad</h1>
-        <div class="hero-inner">
-          <pre class="wordmark" aria-hidden="true">  __  __ ___ ____    _    ____
- |  \/  |_ _|  _ \  / \  |  _ \
- | |\/| || || | | |/ _ \ | | | |
- | |  | || || |_| / ___ \| |_| |
- |_|  |_|___|____/_/   \_\____/</pre>
-          <p class="hero-line">Ask from your phone. Your Mac does the work.</p>
-          <a class="btn btn-ghost hero-skip" href="#features">Skip the trip</a>
+        <div class="pane hero-pane" data-pane="-1">
+          <div class="slip" aria-label="Message slip">
+            <div class="slip-head">
+              <span>Midad · <b>Link 01</b></span>
+              <time class="slip-clock" data-clock>00:00:00</time>
+            </div>
+            <dl class="slip-rows">
+              <div><dt>From</dt><dd data-flap="phone">phone</dd></div>
+              <div><dt>To</dt><dd data-flap="your Mac">your Mac</dd></div>
+              <div><dt>Via</dt><dd data-via>Wi-Fi</dd></div>
+            </dl>
+            <div class="slip-ticker" aria-hidden="true"><span>ask · think · travel · work · guard · tune · get · ask · think · travel · work · guard · tune · get ·&nbsp;</span></div>
+            <p class="slip-status"><i></i><span>paired</span><span class="slip-note">one message · one trip</span></p>
+          </div>
+          <div class="copy hero-copy">
+            <p class="eyebrow">00 · Depart · Phone to Mac</p>
+            <h1 id="hero-title" class="headline">
+              <span class="ln"><span>Ask from</span></span>
+              <span class="ln"><span>your phone.</span></span>
+            </h1>
+            <p class="body">Your Mac does the work.</p>
+            <p class="cue"><span>Scroll = send</span> <i aria-hidden="true"></i></p>
+          </div>
         </div>
-        <a class="scroll-cue" href="#stop-01">
-          <span>Scroll</span>
-          <span class="cue-arrow" aria-hidden="true">v</span>
-        </a>
       </section>
 
-      <!-- 2. The journey: seven stops -->
-      <section class="stop" data-stop="01" id="stop-01" aria-labelledby="stop-01-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">01 / 07</p>
-            <h2 id="stop-01-title">Ask from your phone.</h2>
+      <!-- The journey: seven stops -->
+      <section class="stop" id="stop-01" data-stop="0" aria-labelledby="stop-01-title">
+        <div class="pane" data-pane="0">
+          <div class="copy">
+            <p class="eyebrow">01 · Ask · On your phone</p>
+            <p class="eyebrow2">The message starts here</p>
+            <h2 id="stop-01-title" class="headline"><span class="ln"><span>Ask from</span></span> <span class="ln"><span>your phone.</span></span></h2>
             <p class="body">Type it like a text.</p>
             <ul class="tags"><li>chat</li><li>memory</li><li>code boxes</li></ul>
+            <a class="cta" href="#f-chat">See the chat <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">
-   +--------------------------+
-   | Summarise my notes       |
-   | from today.              |
-   +--------------------------+
-
-                 +---------------------------+
-                 | Three points:             |
-                 |  > plan the week          |
-                 |  > send the draft         |
-                 |  > book the flight        |
-                 +---------------------------+
-
-   [ Type a message...                    _ ]</pre>
+          <pre class="still" aria-hidden="true">
+ +--------------------------+
+ | Summarise my notes       |
+ | from today.              |
+ +--------------------------+
+          +---------------------------+
+          | Three points:             |
+          |  &gt; plan the week          |
+          |  &gt; send the draft         |
+          +---------------------------+
+ [ Type a message...                  _ ]</pre>
         </div>
       </section>
 
-      <section class="stop" data-stop="02" id="stop-02" aria-labelledby="stop-02-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">02 / 07</p>
-            <h2 id="stop-02-title">Pick any mind.</h2>
+      <section class="stop" id="stop-02" data-stop="1" aria-labelledby="stop-02-title">
+        <div class="pane" data-pane="1">
+          <div class="copy">
+            <p class="eyebrow">02 · Think · Any model</p>
+            <p class="eyebrow2">Separate Chat and Supervisor roles</p>
+            <h2 id="stop-02-title" class="headline"><span class="ln"><span>Pick any</span></span> <span class="ln"><span>mind.</span></span></h2>
             <p class="body">Cloud, Mac or on-device models.</p>
             <ul class="tags"><li>Anthropic</li><li>OpenRouter</li><li>Gemini</li><li>Apple</li></ul>
+            <a class="cta" href="#f-models">See the models <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">+------------------------------------+
-|              Anthropic             |
-|                                    |
-|   OpenRouter            Gemini     |
-|                                    |
-|              ( ink )               |
-|                                    |
-|   Apple                    custom  |
-|            Hugging Face            |
-+------------------------------------+
-     o     o     o     o     o
-</pre>
+          <pre class="still" aria-hidden="true">
+            Anthropic
+   OpenRouter           Gemini
+              ( ink )
+   Apple              custom
+          Hugging Face
+     o     o     o     o     o</pre>
         </div>
       </section>
 
-      <section class="stop" data-stop="03" id="stop-03" data-theme="night" aria-labelledby="stop-03-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">03 / 07</p>
-            <h2 id="stop-03-title">It finds a way.</h2>
+      <section class="stop" id="stop-03" data-stop="2" aria-labelledby="stop-03-title">
+        <div class="pane" data-pane="2">
+          <div class="copy">
+            <p class="eyebrow">03 · Travel · 4 routes</p>
+            <p class="eyebrow2">Paired once by QR code</p>
+            <h2 id="stop-03-title" class="headline"><span class="ln"><span>It finds</span></span> <span class="ln"><span>a way.</span></span></h2>
             <p class="body">Wi-Fi, direct link, WireGuard, Bluetooth.</p>
-            <ul class="tags"><li>4 routes</li><li>QR pairing</li><li>WireGuard beta</li></ul>
-            <ol class="routes" aria-label="Routes (demo values)">
-              <li data-route="0"><span>Wi-Fi</span><b data-ms>-- ms</b></li>
-              <li data-route="1"><span>Direct</span><b data-ms>-- ms</b></li>
-              <li data-route="2"><span>WireGuard</span><b data-ms>-- ms</b></li>
-              <li data-route="3"><span>Bluetooth</span><b data-ms>-- ms</b></li>
-            </ol>
+            <ul class="tags"><li>4 routes</li><li>QR pairing</li><li>WireGuard <span class="pill">beta</span></li></ul>
+            <a class="cta" href="#f-connect">See how it connects <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">
-ROUTE         STREAM            ms
------         ------            --
-wifi        ~~~~~~o~~~~~~~>   00 ms
-direct      ~~o~~~~~~~~~~~>   00 ms
-wireguard   ~~~~~~~~o~~~~~>   00 ms
-bluetooth   ~o~~~~~~~~~~~~>   00 ms
-
- [ 4 routes, one phone ]
- [ QR pairing          ]
-
-</pre>
+          <pre class="still" aria-hidden="true">
+ROUTE         STREAM
+wifi        ~~~~~~o~~~~~~~&gt;
+direct      ~~o~~~~~~~~~~~&gt;
+wireguard   ~~~~~~~~o~~~~~&gt;
+bluetooth   ~o~~~~~~~~~~~~&gt;
+ [ 4 routes, one phone ]</pre>
         </div>
       </section>
 
-      <section class="stop" data-stop="04" id="stop-04" data-theme="night" aria-labelledby="stop-04-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">04 / 07</p>
-            <h2 id="stop-04-title">Your Mac does it.</h2>
+      <section class="stop" id="stop-04" data-stop="3" aria-labelledby="stop-04-title">
+        <div class="pane" data-pane="3">
+          <div class="copy">
+            <p class="eyebrow">04 · Work · On your Mac</p>
+            <p class="eyebrow2">Agents, terminal, stage and ship</p>
+            <h2 id="stop-04-title" class="headline"><span class="ln"><span>Your Mac</span></span> <span class="ln"><span>does it.</span></span></h2>
             <p class="body">Agents write, run and ship.</p>
             <ul class="tags"><li>Claude Code</li><li>Vibe</li><li>Antigravity</li><li>terminal</li></ul>
+            <a class="cta" href="#f-mac">See Mac work <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">+------------------------------------+
-| > terminal                         |
+          <pre class="still" aria-hidden="true">
 +------------------------------------+
 | $ vibe "add a settings screen"     |
 | reading 6 files ...                |
 | writing SettingsView.swift         |
 | running tests ........ 14 passed   |
-| $ git status                       |
-|   modified: SettingsView.swift     |
 | $ _                                |
-+------------------------------------+
-</pre>
++------------------------------------+</pre>
         </div>
       </section>
 
-      <section class="stop" data-stop="05" id="stop-05" data-theme="night" aria-labelledby="stop-05-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">05 / 07</p>
-            <h2 id="stop-05-title">You hold the keys.</h2>
+      <section class="stop" id="stop-05" data-stop="4" aria-labelledby="stop-05-title">
+        <div class="pane" data-pane="4">
+          <div class="copy">
+            <p class="eyebrow">05 · Guard · Your keys</p>
+            <p class="eyebrow2">Keys stay in Keychain</p>
+            <h2 id="stop-05-title" class="headline"><span class="ln"><span>You hold</span></span> <span class="ln"><span>the keys.</span></span></h2>
             <p class="body">Nothing runs without your yes.</p>
             <ul class="tags"><li>Keychain</li><li>Allow / Deny</li><li>jailed commands</li></ul>
+            <a class="cta" href="#f-safety">See safety <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">
-        +-----------+
-        |           |
-  +-----+-----------+-----+
-  |                       |
+          <pre class="still" aria-hidden="true">
+  +-----------------------+
   |  keychain   ****a91f  |
   |                       |
   |  run plan:            |
   |  [ Allow ]  [ Deny ]  |
-  |                       |
-  +-----------------------+
-</pre>
+  +-----------------------+</pre>
         </div>
       </section>
 
-      <section class="stop" data-stop="06" id="stop-06" aria-labelledby="stop-06-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">06 / 07</p>
-            <h2 id="stop-06-title">Tune everything.</h2>
+      <section class="stop" id="stop-06" data-stop="5" aria-labelledby="stop-06-title">
+        <div class="pane" data-pane="5">
+          <div class="copy">
+            <p class="eyebrow">06 · Tune · The Lab</p>
+            <p class="eyebrow2">Reset anytime</p>
+            <h2 id="stop-06-title" class="headline"><span class="ln"><span>Tune</span></span> <span class="ln"><span>everything.</span></span></h2>
             <p class="body">74 switches, one good preset.</p>
             <ul class="tags"><li>Lab</li><li>preset</li><li>import / export</li></ul>
+            <a class="cta" href="#f-tune">See the Lab <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">   +-----------------------------+
-   | LAB                         |
-   |                             |
-   |  [#.] retries            2  |
-   |  [#.] stream stall      30s |
-   |  [#.] parallel tools    on  |
-   |  [#.] read cache        on  |
-   |  [#.] repeat guard       4  |
-   |  [.#] docker sandbox    off |
-   |                             |
-   |  preset: Recommended        |
-   +-----------------------------+
-</pre>
+          <pre class="still" aria-hidden="true">
+ LAB
+ [#.] retries            2
+ [#.] stream stall      30s
+ [#.] parallel tools    on
+ [#.] read cache        on
+ preset: Recommended</pre>
         </div>
       </section>
 
-      <section class="stop" data-stop="07" id="stop-07" aria-labelledby="stop-07-title">
-        <div class="wrap stop-inner">
-          <div class="stop-text">
-            <p class="counter">07 / 07</p>
-            <h2 id="stop-07-title">Done. In your pocket.</h2>
+      <section class="stop" id="stop-07" data-stop="6" aria-labelledby="stop-07-title">
+        <div class="pane" data-pane="6">
+          <div class="copy">
+            <p class="eyebrow">07 · Get · Free</p>
+            <p class="eyebrow2">iPhone and Mac</p>
+            <h2 id="stop-07-title" class="headline"><span class="ln"><span>Done. In</span></span> <span class="ln"><span>your pocket.</span></span></h2>
             <p class="body">Free. No account.</p>
             <ul class="tags"><li>free</li><li>no account</li><li>iPhone and Mac</li></ul>
-            <p class="stop-cta"><a class="btn" href="#get">How to get Midad</a></p>
+            <a class="cta" href="#get">How to get Midad <span aria-hidden="true">→</span></a>
           </div>
-          <pre class="stop-art" aria-hidden="true">
-  __  __ ___ ____    _    ____
- |  \/  |_ _|  _ \  / \  |  _ \
- | |\/| || || | | |/ _ \ | | | |
- | |  | || || |_| / ___ \| |_| |
- |_|  |_|___|____/_/   \_\____/
-
-            .-.
-           ( v )   ink lands
-            '-'    on the phone
-
-</pre>
+          <pre class="still" aria-hidden="true">
+     .-.
+    ( v )   ink lands
+     '-'    on the phone</pre>
         </div>
       </section>
 
-      <!-- 3. Feature grid -->
-      <section class="features" id="features" aria-labelledby="features-title">
+      <div class="wipe" aria-hidden="true"></div>
+
+      <!-- Paper: feature grid -->
+      <section class="paper features" id="features" aria-labelledby="features-title">
         <div class="wrap">
-          <h2 id="features-title">Features</h2>
+          <header class="sec-head" data-reveal>
+            <p class="label">After the trip · Features</p>
+            <h2 id="features-title" class="sec-title">Features</h2>
+            <ul class="stats" aria-label="In numbers">
+              <li><b data-count="7">7</b><span>groups</span></li>
+              <li><b data-count="4">4</b><span>routes</span></li>
+              <li><b data-count="74">74</b><span>switches</span></li>
+              <li><b data-count="8">8</b><span>phones, up to</span></li>
+            </ul>
+          </header>
           <ul class="card-grid">
-            <li class="card">
+            <li class="card" id="f-chat" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">01</span>
                       <span class="icon" aria-hidden="true"> .--------.
  | &gt; hi     |
  |   ...    |
@@ -236,11 +280,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
                 </button>
               </h3>
             </li>
-            <li class="card">
+            <li class="card" id="f-models" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">02</span>
                       <span class="icon" aria-hidden="true">  (o)
  o   o   o
   (o) (o)</span>
@@ -253,11 +298,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
                 </button>
               </h3>
             </li>
-            <li class="card">
+            <li class="card" id="f-mac" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">03</span>
                       <span class="icon" aria-hidden="true"> +--------+
  |&gt;_ run  |
  | ####   |
@@ -272,11 +318,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
                 </button>
               </h3>
             </li>
-            <li class="card">
+            <li class="card" id="f-connect" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">04</span>
                       <span class="icon" aria-hidden="true"> .-.     .-.
  |P|~~~~~|M|
  '-'     '-'</span>
@@ -290,11 +337,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
                 </button>
               </h3>
             </li>
-            <li class="card">
+            <li class="card" id="f-safety" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">05</span>
                       <span class="icon" aria-hidden="true">   .---.
   /     \
  |  ***  |
@@ -308,11 +356,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
                 </button>
               </h3>
             </li>
-            <li class="card">
+            <li class="card" id="f-tune" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">06</span>
                       <span class="icon" aria-hidden="true"> [#.] [.#]
  [.#] [#.]
  [#.] [##]</span>
@@ -325,11 +374,12 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
                 </button>
               </h3>
             </li>
-            <li class="card">
+            <li class="card" id="f-look" data-reveal>
               <h3>
                 <button class="card-btn" type="button" aria-pressed="false">
                   <span class="card-inner">
                     <span class="face front">
+                      <span class="num" aria-hidden="true">07</span>
                       <span class="icon" aria-hidden="true"> +--------+
  | ~~~~~~ |
  | ~~~~   |
@@ -344,81 +394,87 @@ bluetooth   ~o~~~~~~~~~~~~>   00 ms
               </h3>
             </li>
           </ul>
+          <p class="hint" data-reveal>Tap a card to turn it over.</p>
         </div>
       </section>
 
-      <!-- 4. How it fits together -->
-      <section class="fits" aria-labelledby="fits-title">
+      <!-- Paper: how it fits together -->
+      <section class="paper fits" id="fits" aria-labelledby="fits-title">
         <div class="wrap fits-inner">
-          <div class="fits-text">
-            <h2 id="fits-title">How it fits together</h2>
+          <div class="fits-text" data-reveal>
+            <p class="label">The route</p>
+            <h2 id="fits-title" class="sec-title">How it fits together</h2>
             <p>Your phone sends the ask over a link. The menu-bar bridge on your Mac receives it. Midad does the work on the Mac, and the result comes back to your phone.</p>
           </div>
-          <pre class="diagram" aria-hidden="true">+-----------------+
-|      iPhone     |
-+-----------------+
-         |   ^
-         |   |
-         v   |
-+-----------------+
-|  menu-bar       |
-|  bridge         |
-+-----------------+
-         |   ^
-         |   |
-         v   |
-+-----------------+
-|       Mac       |
-|      Midad      |
-+-----------------+</pre>
+          <figure class="diagram" data-reveal aria-hidden="true">
+            <svg viewBox="0 0 360 420" class="diagram-svg">
+              <g class="d-box"><rect x="90" y="16" width="180" height="70" rx="10" /><text x="180" y="47">iPhone</text><text x="180" y="68" class="d-sub">asks</text></g>
+              <g class="d-box"><rect x="90" y="175" width="180" height="70" rx="10" /><text x="180" y="206">menu-bar bridge</text><text x="180" y="227" class="d-sub">receives</text></g>
+              <g class="d-box"><rect x="90" y="334" width="180" height="70" rx="10" /><text x="180" y="365">Mac · Midad</text><text x="180" y="386" class="d-sub">does the work</text></g>
+              <path class="d-wire" d="M165 86 V175 M165 245 V334" />
+              <path class="d-wire d-back" d="M195 334 V245 M195 175 V86" />
+              <path id="d-loop" class="d-path" d="M165 86 V334 H195 V86 Z" />
+              <circle class="d-dot" r="5" />
+            </svg>
+            <pre class="icon diagram-ascii">phone ---&gt; bridge ---&gt; Mac
+  ^                       |
+  '------- result --------'</pre>
+          </figure>
         </div>
       </section>
 
-      <!-- 5. Honest notes -->
-      <section class="notes" aria-labelledby="notes-title">
+      <!-- Paper: honest notes -->
+      <section class="paper notes" aria-labelledby="notes-title">
         <div class="wrap">
-          <h2 id="notes-title">Honest notes</h2>
+          <div class="sec-head" data-reveal>
+            <p class="label">Read this first</p>
+            <h2 id="notes-title" class="sec-title">Honest notes</h2>
+          </div>
           <ul class="notes-list">
-            <li>You need an iPhone and a Mac.</li>
-            <li>Free. No account.</li>
-            <li>WireGuard over cellular is beta. Not yet proven on real hardware.</li>
-            <li>The Docker sandbox is beta. Not yet proven on real hardware.</li>
-            <li>Bluetooth is slow. Use it for small tasks.</li>
+            <li data-reveal>You need an iPhone and a Mac.</li>
+            <li data-reveal>Free. No account.</li>
+            <li data-reveal>WireGuard over cellular is beta. Not yet proven on real hardware.</li>
+            <li data-reveal>The Docker sandbox is beta. Not yet proven on real hardware.</li>
+            <li data-reveal>Bluetooth is slow. Use it for small tasks.</li>
           </ul>
         </div>
       </section>
 
-      <!-- 6. Get -->
-      <section class="get" id="get" aria-labelledby="get-title">
-        <div class="wrap">
-          <h2 id="get-title">Getting Midad</h2>
+      <!-- Paper: getting Midad -->
+      <section class="paper get" id="get" aria-labelledby="get-title">
+        <div class="wrap get-inner" data-reveal>
+          <p class="label">Arrival</p>
+          <h2 id="get-title" class="sec-title big">Getting Midad</h2>
           <p>Midad is not on the App Store yet. Early builds are private for now. This page will say so the day that changes.</p>
+          <a class="cta cta-paper" href="#top">Ride it again <span aria-hidden="true">↑</span></a>
         </div>
       </section>
     </main>
 
-    <!-- 7. Footer -->
-    <footer class="foot">
+    <footer class="paper foot">
       <div class="wrap foot-inner">
-        <button id="theme-toggle" class="btn btn-ghost" type="button">Dark mode</button>
+        <p class="foot-mark" aria-hidden="true">. : - = + * # % @ &gt; _ / 0 1</p>
+        <button id="theme-toggle" class="btn-ghost" type="button">Dark mode</button>
         <a class="foot-top" href="#top">Back to top</a>
       </div>
     </footer>
 
-    <!-- Persistent bottom strip: stop markers, counter, skip -->
-    <nav class="strip" aria-label="Stops">
-      <div class="strip-inner">
-        <ol class="marks">
-          <li><a href="#stop-01"><span class="sr-only">Stop 01</span></a></li>
-          <li><a href="#stop-02"><span class="sr-only">Stop 02</span></a></li>
-          <li><a href="#stop-03"><span class="sr-only">Stop 03</span></a></li>
-          <li><a href="#stop-04"><span class="sr-only">Stop 04</span></a></li>
-          <li><a href="#stop-05"><span class="sr-only">Stop 05</span></a></li>
-          <li><a href="#stop-06"><span class="sr-only">Stop 06</span></a></li>
-          <li><a href="#stop-07"><span class="sr-only">Stop 07</span></a></li>
+    <!-- Bottom rail: seven stations -->
+    <nav class="rail" aria-label="Stops">
+      <div class="rail-inner">
+        <span class="rail-base"></span>
+        <span class="rail-fill"><span class="rail-grad"></span></span>
+        <span class="rail-tick" aria-hidden="true"></span>
+        <ol class="stations">
+          <li style="--c:#F0C27A"><a href="#stop-01"><i></i><span><b>01</b> Ask</span></a></li>
+          <li style="--c:#C3A6F2"><a href="#stop-02"><i></i><span><b>02</b> Think</span></a></li>
+          <li style="--c:#7CCFD6"><a href="#stop-03"><i></i><span><b>03</b> Travel</span></a></li>
+          <li style="--c:#A8D890"><a href="#stop-04"><i></i><span><b>04</b> Work</span></a></li>
+          <li style="--c:#F08A7A"><a href="#stop-05"><i></i><span><b>05</b> Guard</span></a></li>
+          <li style="--c:#E8D27A"><a href="#stop-06"><i></i><span><b>06</b> Tune</span></a></li>
+          <li style="--c:#A9B8F0"><a href="#stop-07"><i></i><span><b>07</b> Get</span></a></li>
         </ol>
-        <span class="strip-count" data-count>01 / 07</span>
-        <a class="skip" href="#features">Skip the trip</a>
+        <p class="rail-now" aria-hidden="true"><b data-rail-num>01</b> <span data-rail-name>Ask</span></p>
       </div>
     </nav>
 

@@ -1,589 +1,443 @@
-// The 3D journey. Loaded lazily; everything here is optional enhancement.
+// The journey world. Loaded lazily after first paint; drives one camera
+// along the ink rail from the shared scroll state.
+import { Color, MathUtils, PerspectiveCamera, HalfFloatType, Scene, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { lin } from './lines.js';
 import {
-  AmbientLight,
-  ColorManagement,
-  DirectionalLight,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  MathUtils,
-  OrthographicCamera,
-  PerspectiveCamera,
-  Scene,
-  Vector3,
-  WebGLRenderTarget,
-  WebGLRenderer,
-} from 'three';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from 'lenis';
-import { makeAtlas, makePost } from './post.js';
-import { RING_Z, ease, makeCage, makeDrop, makeMac, makePhone, makeTunnel, makeWall, seg } from './models.js';
+  ACCENTS,
+  SPAN,
+  accentAt,
+  bead,
+  bokeh,
+  glyphAtlas,
+  glyphField,
+  glyphPackets,
+  glyphSwirl,
+  makeCurve,
+  railAtZ,
+  railX,
+  streaks,
+  worldLines,
+} from './fx.js';
+import { ROUTES, TUNNEL_GAP, TUNNEL_LEN, countSegments, lmAsk, lmGet, lmGuard, lmThink, lmTravel, lmTune, lmWork } from './landmarks.js';
 
 const { clamp, lerp, smoothstep } = MathUtils;
-const ZS = [0, -26, -52, -78, -104, -130, -156];
-const N = 7;
+const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
-// ---- camera and drop paths, keyed by scroll position u (stop i spans u in [i, i+1]) ----
-const rel = (i, x, y, z) => [x, y, ZS[i] + z];
-const v3 = (a) => new Vector3(a[0], a[1], a[2]);
-
-const FIT_MOBILE = [1.1, 1.15, 1.15, 1.25, 1.3, 1.6, 1.1];
-
-function cameraKeys() {
-  const k = [];
-  const add = (u, p, l, linear, stop) => k.push({ u, p: v3(p), l: v3(l), linear, f: FIT_MOBILE[stop] });
-  const dwell = (i, p0, p1, look) => {
-    add(i + 0.22, rel(i, ...p0), rel(i, ...look), true, i);
-    add(i + 0.78, rel(i, ...p1), rel(i, ...look), false, i);
-  };
-  dwell(0, [0.3, 0.3, 13], [-0.6, 0.5, 12.2], [0, 0, 0]);
-  dwell(1, [0, 0.6, 15], [1.2, 1.2, 14], [0, 0, 0]);
-  // tunnel: fly straight through four rings, looking ahead
-  add(2.22, rel(2, 0, 0, 12), rel(2, 0, 0, 0), true, 2);
-  add(2.78, rel(2, 0, 0, -30), rel(2, 0, 0, -42), false, 2);
-  dwell(3, [3.4, 1.8, 14.5], [-1.4, 1.3, 14], [0, -0.2, 0]);
-  dwell(4, [4.2, 2.6, 19.5], [-3.2, 1.6, 19], [0, -0.4, 0]);
-  dwell(5, [0, 0, 17.5], [1.6, 0.5, 16.5], [0, 0, 0]);
-  dwell(6, [0.2, 0.3, 13], [0.4, 0.2, 12], [0, 0, 0]);
-  return k;
-}
-
-function dropKeys(cam) {
-  const k = [];
-  const add = (u, p, s) => k.push({ u, p: v3(p), s, linear: false });
-  add(0.22, rel(0, -1.7, 1.5, 0.9), 0.6);
-  add(0.78, rel(0, -1.7, 0.3, 0.8), 0.6);
-  add(1.22, rel(1, 0, 0, 0), 0.85);
-  add(1.78, rel(1, 0, 0.1, 0), 0.85);
-  // inside the tunnel the drop leads the camera
-  add(2.22, [0, -0.4, cam[4].p.z - 6.5], 0.55);
-  add(2.78, [0, -0.4, cam[5].p.z - 6.5], 0.55);
-  add(3.22, rel(3, -0.9, 2.5, 0.8), 0.6);
-  add(3.78, rel(3, 0.9, 2.5, 0.8), 0.6);
-  add(4.22, rel(4, -1.2, 1.3, 1.0), 0.6);
-  add(4.78, rel(4, -1.2, 1.5, 1.0), 0.6);
-  add(5.22, rel(5, -3.3, 2.6, 1.0), 0.7);
-  add(5.78, rel(5, 3.3, -2.6, 1.0), 0.7);
-  add(6.22, rel(6, 0, 3.0, 1.6), 0.7);
-  add(6.62, rel(6, 0, 0.1, 0.5), 0.2);
-  add(6.78, rel(6, 0, 0.0, 0.3), 0.0);
-  return k;
-}
-
-const fitOut = { v: 1 };
-function sample(keys, u, outP, outL, outS) {
-  let a = keys[0];
-  let b = keys[0];
-  let t = 0;
-  if (u >= keys[keys.length - 1].u) {
-    a = b = keys[keys.length - 1];
-  } else if (u > keys[0].u) {
-    let i = 0;
-    while (keys[i + 1].u <= u) i++;
-    a = keys[i];
-    b = keys[i + 1];
-    t = (u - a.u) / (b.u - a.u);
-    if (!a.linear) t = ease(t);
+// scroll time t -> camera rail position r (dwell at each stop)
+const KEYS = [
+  [-0.5, -0.24],
+  [0.5, 0],
+  [1.5, 1],
+  [2.5, 2],
+  [3.5, 3],
+  [4.5, 4],
+  [5.5, 5],
+  [6.5, 6],
+  [7.0, 6.13],
+  [7.6, 6.19],
+];
+function railPos(t) {
+  if (t <= KEYS[0][0]) return KEYS[0][1];
+  for (let i = 0; i < KEYS.length - 1; i++) {
+    const [ta, ra] = KEYS[i];
+    const [tb, rb] = KEYS[i + 1];
+    if (t <= tb) {
+      const f = (t - ta) / (tb - ta);
+      return ra + (rb - ra) * (0.16 * f + 0.84 * easeIO(f));
+    }
   }
-  outP.lerpVectors(a.p, b.p, t);
-  if (a.f) fitOut.v = lerp(a.f, b.f, t);
-  if (outL && a.l) outL.lerpVectors(a.l, b.l, t);
-  if (outS) return lerp(a.s ?? 1, b.s ?? 1, t);
-  return 0;
+  return KEYS[KEYS.length - 1][1];
 }
 
-const hexToVec = (hex) => {
-  const h = hex.trim().replace('#', '');
-  const n = parseInt(h.length === 3 ? [...h].map((c) => c + c).join('') : h, 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-};
-
-function readPalette() {
-  const probe = (theme) => {
-    const el = document.createElement('div');
-    el.setAttribute('data-theme', theme);
-    el.style.display = 'none';
-    document.body.appendChild(el);
-    const cs = getComputedStyle(el);
-    const out = { paper: hexToVec(cs.getPropertyValue('--paper')), ink: hexToVec(cs.getPropertyValue('--ink')) };
-    el.remove();
-    return out;
-  };
-  return { light: probe('light'), night: probe('night') };
-}
-
-export async function startScene() {
-  const root = document.documentElement;
-  const canvas = document.getElementById('scene');
-  const stops = [...document.querySelectorAll('.stop')];
-  if (!canvas || stops.length !== N) throw new Error('scene: markup missing');
-
-  ColorManagement.enabled = false;
-
-  // The mono font is the glyph source: wait for it so the atlas is not drawn in a fallback.
-  if (document.fonts?.load) {
-    await Promise.race([
-      document.fonts.load('500 40px "IBM Plex Mono"'),
-      new Promise((r) => setTimeout(r, 1500)),
-    ]);
-  }
-
-  const noLadder = !!window.__MIDAD_NO_LADDER;
-  const isPhone = () => window.innerWidth < 820;
-
-  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+export async function createScene({ canvas, state, onFirstFrame }) {
+  const mobile = Math.min(window.innerWidth, window.innerHeight) < 700 || window.matchMedia('(pointer: coarse)').matches;
+  const renderer = new WebGLRenderer({ canvas, antialias: !mobile, alpha: false, powerPreference: 'high-performance', stencil: false });
+  const maxDpr = mobile ? 1.5 : 2;
+  let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  renderer.setPixelRatio(dpr);
   renderer.setClearColor(0x000000, 1);
+
   const scene = new Scene();
-  const camera = new PerspectiveCamera(34, 1, 0.1, 140);
-  scene.add(new AmbientLight(0xffffff, 1.9));
-  const sun = new DirectionalLight(0xffffff, 3.2);
-  sun.position.set(3, 5, 7);
-  scene.add(sun);
+  // background in working space; a clear colour gets encoded twice through the composer
+  scene.background = new Color('#141210');
+  const camera = new PerspectiveCamera(48, 1, 0.1, 420);
+  // half-float target when the GPU can render to it (no banding); 8-bit otherwise
+  const ext = renderer.extensions;
+  const floatOK = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
+  const composer = new EffectComposer(
+    renderer,
+    new WebGLRenderTarget(1, 1, { type: floatOK ? HalfFloatType : UnsignedByteType, samples: mobile ? 0 : 4 }),
+  );
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new Vector2(512, 512), mobile ? 0.75 : 0.9, 0.32, 0.18);
+  composer.addPass(bloom);
+  if (!floatOK) bloom.enabled = false;
+  composer.addPass(new OutputPass());
 
-  const atlas = makeAtlas('"IBM Plex Mono", ui-monospace, Menlo, monospace');
-  const post = makePost(atlas);
-  const postScene = new Scene();
-  postScene.add(post.mesh);
-  const postCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  // fonts for the glyph atlas
+  try {
+    await Promise.race([document.fonts.load('500 64px "IBM Plex Mono"'), new Promise((r) => setTimeout(r, 1200))]);
+  } catch {
+    /* fall back to the system mono */
+  }
 
-  let rt = null;
+  const { at } = makeCurve();
+  const rail = railAtZ;
+  const acc = ACCENTS.map((h) => lin(h));
 
-  // ---- set pieces ----
-  const phone = makePhone();
-  const phoneEnd = makePhone({ interactive: false, chat: false });
-  const drop = makeDrop();
-  const tunnel = makeTunnel();
-  const mac = makeMac();
-  const cage = makeCage();
-  const wall = makeWall();
-  // drop is not a station: it travels on its own; stop 2 is the orb ring around it
-  const stationGroups = [phone.group, null, tunnel.group, mac.group, cage.group, wall.group, phoneEnd.group];
-  stationGroups.forEach((g, i) => {
-    if (g) {
-      g.position.set(0, 0, ZS[i]);
-      scene.add(g);
+  // ---- landmarks
+  const lms = [lmAsk(acc[0]), lmThink(acc[1]), null, lmWork(acc[3]), lmGuard(acc[4]), lmTune(acc[5]), lmGet(acc[6])];
+  const zMouth = -2.2 * SPAN;
+  lms[2] = lmTravel(acc[2], rail, zMouth);
+  const OFF = [5.6, 6.8, 0, 7.4, 7.6, 8.4, 0];
+  const AHEAD = [0.2, 0.2, 0.2, 0.2, 0.2, 0.21, 0.3];
+  const tmp = new Vector3();
+  const camAt = new Vector3();
+  lms.forEach((lm, i) => {
+    if (!lm.world) {
+      const r = i + AHEAD[i];
+      lm.group.position.set(railX(r) + OFF[i], 0, -r * SPAN);
+      at(i, camAt);
+      const ang = Math.atan2(camAt.x - lm.group.position.x, camAt.z - lm.group.position.z);
+      lm.group.rotation.y = i === 6 ? 0 : ang * 0.62;
     }
+    scene.add(lm.group);
+    lm.focusW = new Vector3();
+    lm.vis = 0;
   });
-  tunnel.group.position.z = ZS[2];
-  scene.add(drop.group);
+  lms.forEach((lm) => lm.group.updateMatrixWorld(true));
 
-  const camKeys = cameraKeys();
-  const dKeys = dropKeys(camKeys);
+  // ---- world
+  const world = worldLines(
+    rail,
+    lms.map((lm) => ({ z: lm.world ? zMouth - 20 : lm.group.position.z, side: 1 })),
+  );
+  scene.add(world.grid, world.guides, world.rail, world.gates, world.slips);
+  const atlas = glyphAtlas();
+  const fieldCount = mobile ? 900 : 1600;
+  const field = glyphField(atlas, fieldCount, mobile);
+  const swirl = glyphSwirl(atlas, mobile ? 260 : 480);
+  const packets = glyphPackets(atlas, zMouth, TUNNEL_LEN, TUNNEL_GAP, lms[2].tints);
+  const streak = streaks(mobile ? 260 : 520);
+  const orbs = bokeh(rail, mobile ? 30 : 48);
+  const ink = bead();
+  scene.add(field, swirl, packets, streak, orbs.group, ink.group, ink.trail);
 
-  // ---- state ----
-  const ctx = { time: 0, pointer: { x: 0, y: 0 } };
-  const target = { x: 0, y: 0 };
-  const camP = new Vector3();
-  const camL = new Vector3();
-  const dropP = new Vector3();
-  let tops = [];
-  let heights = [];
-  let palette = readPalette();
-  let quality = { cell: 1, dpr: 1 };
-  let journeyActive = false;
-  let disposed = false;
-  let lastFrame = 0;
-  let frames = 0;
-  let sumDt = 0;
-  let ladderStage = 0;
-  let textDark = false;
-  let routeShown = -1;
-  let routeStamp = 0;
-  const cache = stops.map(() => ({ o: -1, y: 0, k: 0 }));
-  const textEls = stops.map((s) => s.querySelector('.stop-text'));
-  const headEls = stops.map((s) => s.querySelector('h2'));
-  const routeItems = [...document.querySelectorAll('.routes li')];
-  const nightStops = stops.filter((s) => s.getAttribute('data-theme') === 'night');
+  const allLineMats = [];
+  scene.traverse((o) => {
+    if ((o.isLineSegments || o.isLine) && o.material.uniforms?.uTime) allLineMats.push(o.material);
+  });
+  const worldMats = [world.grid.material, world.guides.material, world.gates.material, world.slips.material];
 
-  // ---- sizing ----
-  function applySize() {
-    const w = Math.max(1, canvas.clientWidth || window.innerWidth);
-    const h = Math.max(1, canvas.clientHeight || window.innerHeight);
-    const phoneMode = isPhone();
-    const dprCap = (phoneMode ? 1.5 : 2) * quality.dpr;
-    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+  // ---- callouts (HTML, projected from 3D)
+  const layer = document.querySelector('.callouts');
+  const callouts = [];
+  lms.forEach((lm, i) => {
+    lm.callouts.forEach((c) => {
+      const el = document.createElement('div');
+      el.className = `callout${c.side === 'left' ? ' left' : ''}${c.minor ? ' minor' : ''}`;
+      const col = c.c !== undefined ? lm.tints[c.c] : acc[i];
+      el.style.setProperty('--c', `rgb(${col.map((v) => Math.round(Math.pow(v, 1 / 2.2) * 255)).join(',')})`);
+      el.style.setProperty('--len', `${c.len || 56}px`);
+      el.innerHTML = '<i class="c-dot"></i><i class="c-line"></i><span class="c-label"><b></b><span></span></span>';
+      el.querySelector('b').textContent = c.name;
+      el.querySelector('.c-label > span').textContent = c.sub;
+      layer.appendChild(el);
+      callouts.push({ c, el, stop: i, op: 0, last: '' });
+    });
+  });
+
+  // ---- sizing
+  let W = 1;
+  let H = 1;
+  let portrait = false;
+  const resize = () => {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    portrait = H > W * 1.05;
     renderer.setPixelRatio(dpr);
-    renderer.setSize(w, h, false);
-    const cellW = (phoneMode ? 10 : 9) * quality.cell;
-    const cellH = cellW * (48 / 28);
-    const k = Math.min(dpr, 1.5) * 0.5;
-    if (rt) rt.dispose();
-    rt = new WebGLRenderTarget(Math.round(w * k), Math.round(h * k), {
-      minFilter: LinearMipmapLinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: true,
-      depthBuffer: true,
-    });
-    const u = post.uniforms;
-    u.tScene.value = rt.texture;
-    u.uRes.value.set(w, h);
-    u.uCell.value.set(cellW, cellH);
-    u.uLod.value = Math.max(0, Math.log2(cellW * k));
-    u.uPortrait.value = phoneMode ? 1 : 0;
-    camera.aspect = w / h;
-    // push the object to the free side: right on desktop, upper part on phones
-    if (phoneMode) camera.setViewOffset(w, h, 0, h * 0.2, w, h);
-    else camera.setViewOffset(w, h, -w * 0.2, 0, w, h);
+    renderer.setSize(W, H, false);
+    composer.setPixelRatio(dpr);
+    composer.setSize(W, H);
+    camera.fov = portrait ? 64 : 48;
+    camera.aspect = W / H;
     camera.updateProjectionMatrix();
-    measure();
-  }
+  };
+  resize();
+  window.addEventListener('resize', resize);
 
-  function measure() {
-    const sy = window.scrollY;
-    tops = stops.map((s) => s.getBoundingClientRect().top + sy);
-    heights = stops.map((s) => s.offsetHeight);
-  }
+  // ---- quality ladder: never removes the scene
+  let level = 0;
+  let acc_ms = 0;
+  let frames = 0;
+  let lastStep = performance.now();
+  const ladder = (ms, now) => {
+    if (now < 2500 + startAt || document.hidden) return;
+    acc_ms += ms;
+    frames++;
+    if (frames < 60) return;
+    const avg = acc_ms / frames;
+    acc_ms = 0;
+    frames = 0;
+    state.frameMs = avg;
+    if (avg > 34 && now - lastStep > 2500 && level < 4) {
+      level++;
+      lastStep = now;
+      if (level === 1) {
+        dpr = Math.min(dpr, 1);
+        resize();
+      } else if (level === 2) {
+        bloom.enabled = false;
+      } else if (level === 3) {
+        field.geometry.setDrawRange(0, Math.floor(fieldCount / 2));
+        streak.geometry.setDrawRange(0, streak.geometry.getAttribute('position').count / 2);
+      } else if (level === 4) {
+        dpr = 0.75;
+        resize();
+      }
+      state.quality = level;
+    }
+  };
 
-  function computeU() {
-    const y = window.scrollY + window.innerHeight / 2;
-    let i = 0;
-    for (let j = 0; j < N; j++) if (tops[j] <= y) i = j;
-    return i + (y - tops[i]) / heights[i];
-  }
-
-  // ---- palette / theme ----
-  function setPalette() {
-    palette = readPalette();
-    const base = root.getAttribute('data-theme') === 'night' ? palette.night : palette.light;
-    const u = post.uniforms;
-    u.uPaperA.value.set(...base.paper);
-    u.uInkA.value.set(...base.ink);
-    u.uPaperB.value.set(...palette.night.paper);
-    u.uInkB.value.set(...palette.night.ink);
-  }
-  const themeObserver = new MutationObserver(setPalette);
-  themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-  // ---- wipe ----
-  function wipeFor(u) {
-    if (u < 1.55) return { out: 0, inn: 0, t: 0 };
-    if (u < 2.25) return { out: 0, inn: 1, t: ease((u - 1.55) / 0.7) };
-    if (u < 4.75) return { out: 1, inn: 1, t: 0 };
-    if (u < 5.45) return { out: 1, inn: 0, t: ease((u - 4.75) / 0.7) };
-    return { out: 0, inn: 0, t: 0 };
-  }
-
-  // ---- per-frame work ----
+  // ---- per frame
+  const look = new Vector3();
+  const lookT = new Vector3();
+  const pos = new Vector3();
+  const beadPos = new Vector3();
+  const beadTarget = new Vector3();
+  const tintC = new Color();
+  let px = 0;
+  let py = 0;
+  let prevR = null;
+  let speed = 0;
+  let wSm = 0;
+  const startAt = performance.now();
+  let first = true;
+  const ctx = { time: 0, dt: 0, rev: 0, d: 0, w: 0, px: 0, py: 0, route: -1, land: 0 };
   const proj = new Vector3();
-  function update(u, now) {
-    ctx.time = now / 1000;
-    ctx.pointer.x = lerp(ctx.pointer.x, target.x, 0.08);
-    ctx.pointer.y = lerp(ctx.pointer.y, target.y, 0.08);
 
-    sample(camKeys, u, camP, camL);
-    const fit = isPhone() ? fitOut.v : 1;
-    camP.sub(camL).multiplyScalar(fit).add(camL);
-    camera.position.copy(camP);
-    camera.lookAt(camL);
+  function frame(dt, time) {
+    const t0 = performance.now();
+    const t = state.t;
+    const r = railPos(t);
+    px = lerp(px, state.px, 1 - Math.exp(-dt * 3));
+    py = lerp(py, state.py, 1 - Math.exp(-dt * 3));
+    if (prevR === null) prevR = r;
+    const v = Math.abs(r - prevR) / Math.max(dt, 1e-3);
+    prevR = r;
+    speed = lerp(speed, v, 1 - Math.exp(-dt * 5));
+
+    // which stop are we near
+    const i = clamp(Math.round(t - 0.5), 0, 6);
+    const d = t - (i + 0.5);
+    let wl = 1 - smoothstep(Math.abs(d), 0.2, 0.5);
+    if (i === 0 && d < 0) wl = 1;
+    if (t > 6.9) wl = 1;
+    wSm = lerp(wSm, wl, 1 - Math.exp(-dt * 6));
+
+    // camera
+    at(r, pos);
+    at(r + 0.14, lookT);
+    lookT.y -= 0.45;
+    const lm = lms[i];
+    lm.focusW.copy(lm.focus);
+    if (!lm.world) lm.group.localToWorld(lm.focusW);
+    look.copy(lookT).lerp(lm.focusW, wSm);
+    if (portrait) {
+      const fit = 1 + wSm * 0.55;
+      pos.sub(look).multiplyScalar(fit).add(look);
+    }
+    pos.x += px * 0.8 + Math.sin(time * 0.37) * 0.12;
+    pos.y += -py * 0.45 + Math.sin(time * 0.5) * 0.08;
+    camera.position.copy(pos);
+    camera.lookAt(look);
+    const heroK = i === 0 ? smoothstep(-d, 0.45, 0.9) : 0;
+    if (portrait) camera.setViewOffset(W, H, 0, wSm * (0.16 - 0.15 * heroK) * H, W, H);
+    else camera.setViewOffset(W, H, -wSm * 0.17 * W, 0, W, H);
+
+    // tints follow the trip
+    const a = accentAt(clamp(t - 0.5, 0, 6));
+    tintC.setRGB(0.55 + a[0] * 0.45, 0.55 + a[1] * 0.45, 0.55 + a[2] * 0.45);
+    for (const m of worldMats) m.uniforms.uTint.value.copy(tintC);
+    for (const m of allLineMats) m.uniforms.uTime.value = time;
+
+    // follow-the-camera furniture
+    world.grid.position.set(Math.round(pos.x / 2.5) * 2.5, 0, Math.round(pos.z / 2.5) * 2.5);
+    world.guides.position.set(0, 0, Math.round(pos.z / 10) * 10);
+    const scale = (H * dpr) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    field.material.uniforms.uTime.value = time;
+    field.material.uniforms.uCamZ.value = pos.z;
+    field.material.uniforms.uScale.value = scale;
+    field.material.uniforms.uRate.value = 0.6 + speed * 6;
+    field.material.uniforms.uAccent.value.setRGB(a[0], a[1], a[2]);
+    streak.material.uniforms.uCamZ.value = pos.z;
+    streak.material.uniforms.uStretch.value = Math.min(9, speed * 22);
+    streak.material.uniforms.uOpacity.value = Math.min(0.9, 0.12 + speed * 1.6);
+    streak.material.uniforms.uColor.value.setRGB(a[0], a[1], a[2]);
+    orbs.update(time, pos);
+
+    // landmarks
+    ctx.time = time;
+    ctx.dt = dt;
+    ctx.px = px;
+    ctx.py = py;
+    ctx.route = state.route;
+    for (let k = 0; k < 7; k++) {
+      const L = lms[k];
+      const dk = t - (k + 0.5);
+      const visible = r > k - 1.7 && r < k + (k === 2 ? 0.98 : k === 6 ? 2 : 0.5);
+      L.group.visible = visible;
+      if (!visible) continue;
+      let rev = clamp((dk + 0.78) / 0.55, 0, 1);
+      if (k === 0) rev = Math.max(rev, clamp((time - state.introAt) / 2.6, 0, 1));
+      ctx.rev = rev;
+      ctx.d = dk;
+      ctx.land = k === 6 ? smoothstep(t, 6.62, 6.84) : 0;
+      L.update(ctx);
+    }
+
+    // swirl around the active landmark
+    const sw = swirl.material.uniforms;
+    sw.uTime.value = time;
+    sw.uScale.value = scale;
+    sw.uCenter.value.lerp(lm.focusW, 1 - Math.exp(-dt * 4));
+    sw.uSpread.value = i === 2 ? 1.5 : 1;
+    sw.uOpacity.value = lerp(sw.uOpacity.value, wl * (i === 2 ? 0.4 : 0.85), 1 - Math.exp(-dt * 3));
+    sw.uColor.value.setRGB(...acc[i]);
+    const pk = packets.material.uniforms;
+    pk.uTime.value = time;
+    pk.uScale.value = scale;
+    pk.uOpacity.value = lms[2].group.visible ? clamp((t - 1.85) * 3, 0, 1) : 0;
+
+    // ink bead rides ahead on the rail, pulled to some stops
+    const rb = r + 0.11;
+    at(rb, beadPos);
+    beadPos.y -= 0.35 + Math.sin(time * 2.2) * 0.08;
+    beadPos.x += Math.sin(time * 1.3) * 0.12;
+    let pull = 0;
+    if (i === 0 || i === 2 || i === 5) {
+      pull = wl * 0.28;
+      beadTarget.copy(lms[i].focusW);
+    }
+    if (i === 1) {
+      pull = wl * 0.92;
+      beadTarget.copy(lms[1].focusW);
+    } else if (i === 3) {
+      pull = wl * 0.55;
+      beadTarget.set(0, 4.2, 0.3);
+      lms[3].group.localToWorld(beadTarget);
+    } else if (i === 4) {
+      pull = wl * 0.5;
+      beadTarget.set(0, 3.1, 5.6);
+      lms[4].group.localToWorld(beadTarget);
+    }
+    if (t > 6.2) {
+      pull = smoothstep(t, 6.3, 6.72);
+      beadTarget.copy(lms[6].screen);
+      lms[6].tilt.localToWorld(beadTarget);
+    }
+    beadPos.lerp(beadTarget, pull);
+    ink.group.position.copy(beadPos);
+    ink.wire.rotation.x += dt * 1.1;
+    ink.wire.rotation.y += dt * 1.7;
+    const ba = accentAt(clamp(t - 0.5, 0, 6));
+    ink.halo.material.color.setRGB(ba[0], ba[1], ba[2]);
+    const fade = 1 - smoothstep(t, 6.8, 7.05);
+    ink.halo.material.opacity = 0.22 * fade * (0.8 + 0.2 * Math.sin(time * 4));
+    ink.core.material.opacity = 0.5 * fade;
+    ink.group.visible = fade > 0.01;
+    ink.trail.visible = fade > 0.01;
+    const tp = ink.trail.geometry.getAttribute('position');
+    const tc = ink.trail.geometry.getAttribute('aCol');
+    const head = at(rb, new Vector3());
+    for (let k = 0; k < ink.N; k++) {
+      at(rb - k * 0.0028, tmp);
+      tmp.sub(head).multiplyScalar(1 - pull).add(beadPos);
+      tmp.y += Math.sin(time * 3 - k * 0.35) * 0.04 * k * 0.1;
+      tp.setXYZ(k, tmp.x, tmp.y, tmp.z);
+      const f = Math.pow(1 - k / ink.N, 1.6) * fade;
+      tc.setXYZ(k, ba[0] * f, ba[1] * f, ba[2] * f);
+    }
+    tp.needsUpdate = true;
+    tc.needsUpdate = true;
+
+    // render
+    // the composer also does the sRGB output step, so it runs even without bloom
+    composer.render(dt);
+
+    // callouts follow their anchors
     camera.updateMatrixWorld();
-
-    // which set piece is on stage
-    const dropScale = sample(dKeys, u, dropP, null, true);
-    stationGroups.forEach((g, i) => {
-      if (g) g.visible = Math.abs(u - (i + 0.5)) < 0.62;
-    });
-    const spread = smoothstep(u, 1.12, 1.4) * (1 - smoothstep(u, 1.7, 1.95));
-    drop.group.position.copy(dropP);
-    drop.group.position.y += Math.sin(ctx.time * 2) * 0.07;
-    drop.group.scale.setScalar(Math.max(dropScale, 0.0001));
-    drop.group.visible = dropScale > 0.01;
-    drop.update(ctx, spread);
-
-    phone.update(ctx, u - 0);
-    phoneEnd.update(ctx, u - 6);
-    // the tick pops in as the drop lands, with a small overshoot
-    const landed = seg(u, 6.58, 6.85);
-    phoneEnd.tick.scale.setScalar(landed <= 0 ? 0.0001 : 1.8 * ease(landed) * (1 + 0.18 * Math.sin(landed * Math.PI)));
-
-    // tunnel: count rings already passed (camera is looking down -z)
-    const camZ = camP.z - ZS[2];
-    let passed = 0;
-    RING_Z.forEach((z) => {
-      if (camZ < z) passed++;
-    });
-    const active = Math.min(3, passed);
-    tunnel.update(ctx, active);
-    mac.update(ctx);
-    cage.update(ctx, seg(u, 4.05, 4.5));
-    wall.update(ctx, seg(u, 5.22, 5.78));
-
-    // ---- shader state ----
-    const U = post.uniforms;
-    U.uTime.value = ctx.time;
-    const nearest = Math.round(u);
-    const dist = Math.abs(u - nearest);
-    let dissolve = 1 - smoothstep(dist, 0.0, 0.2);
-    const fade = smoothstep(u, 0.0, 0.3) * (1 - smoothstep(u, 6.8, 7.0));
-    dissolve = Math.max(dissolve, 1 - smoothstep(u, 0.0, 0.3), smoothstep(u, 6.8, 7.0));
-    U.uDissolve.value = clamp(dissolve, 0, 1);
-    U.uFade.value = fade;
-
-    const w = wipeFor(u);
-    U.uWipe.value = w.t;
-    U.uOutDark.value = w.out;
-    U.uInDark.value = w.inn;
-    // blot grows from the ink drop
-    proj.copy(drop.group.position).project(camera);
-    const cx = clamp(proj.x * 0.5 + 0.5, 0.05, 0.95);
-    const cy = clamp(proj.y * 0.5 + 0.5, 0.05, 0.95);
-    const aspect = canvas.clientWidth / canvas.clientHeight;
-    if (w.t === 0) {
-      // keep the previous centre while idle
-    } else {
-      U.uWipeC.value.set(cx, cy);
-    }
-    const cc = U.uWipeC.value;
-    const far = Math.hypot(Math.max(cc.x, 1 - cc.x) * aspect, Math.max(cc.y, 1 - cc.y));
-    U.uMaxR.value = far + 0.15;
-    // HTML words flip colour when the blot reaches them
-    const textX = isPhone() ? 0.5 : 0.22;
-    const textY = isPhone() ? 0.2 : 0.5;
-    const tStar = Math.hypot((textX - cc.x) * aspect, textY - cc.y) / U.uMaxR.value;
-    let dark;
-    if (u < 1.55) dark = false;
-    else if (u < 2.25) dark = w.t >= tStar;
-    else if (u < 4.75) dark = true;
-    else if (u < 5.45) dark = w.t < tStar;
-    else dark = false;
-    if (dark !== textDark) {
-      textDark = dark;
-      root.classList.toggle('ink-dark', dark);
-    }
-
-    updateText(u);
-    updateRoutes(u, active, now);
-  }
-
-  function updateText(u) {
-    for (let i = 0; i < N; i++) {
-      const s = u - i;
-      const el = textEls[i];
-      const c = cache[i];
-      if (!el) continue;
-      if (s < -0.3 || s > 1.3) {
-        if (c.o !== 0) {
-          el.style.opacity = '0';
-          c.o = 0;
+    const kk = 1 - Math.exp(-dt * 5);
+    for (const co of callouts) {
+      const k = co.stop;
+      const dk = t - (k + 0.5);
+      let target = (1 - smoothstep(Math.abs(dk), 0.16, 0.36)) * (lms[k].group.visible ? 1 : 0);
+      if (k === 0 && dk < 0) target = clamp((time - state.introAt - 1.6) / 0.8, 0, 1) * (t < 0.2 ? 1 : 0);
+      if (k === 6) target *= smoothstep(t, 6.55, 6.75);
+      if (co.c.changed) {
+        co.c.changed = false;
+        co.lw = 0;
+        co.el.querySelector('b').textContent = co.c.name;
+        co.el.querySelector('.c-label > span').textContent = co.c.sub;
+        co.el.animate?.([{ opacity: 0.2 }, { opacity: 1 }], { duration: 400 });
+      }
+      co.op += (target - co.op) * kk;
+      if (co.op < 0.005) {
+        if (co.last !== 'off') {
+          co.el.style.opacity = '0';
+          co.last = 'off';
         }
         continue;
       }
-      const inn = smoothstep(s, 0.18, 0.36);
-      const out = i === N - 1 ? 0 : smoothstep(s, 0.64, 0.82);
-      const o = inn * (1 - out);
-      const y = (1 - inn) * 26 - out * 26;
-      // depth scroll: the headline rushes in from far away and passes through at the end
-      const k = s < 0.5 ? 0.86 + 0.14 * smoothstep(s, 0.1, 0.36) : 1 + (i === N - 1 ? 0 : 0.16 * smoothstep(s, 0.64, 0.92));
-      if (Math.abs(o - c.o) > 0.004 || Math.abs(y - c.y) > 0.2 || Math.abs(k - c.k) > 0.002) {
-        el.style.opacity = o.toFixed(3);
-        el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
-        headEls[i].style.transform = `scale(${k.toFixed(3)})`;
-        c.o = o;
-        c.y = y;
-        c.k = k;
+      proj.copy(co.c.local);
+      co.c.obj.localToWorld(proj);
+      proj.project(camera);
+      const vis = proj.z < 1 && Math.abs(proj.x) < 1.2 && Math.abs(proj.y) < 1.2 ? 1 : 0;
+      const x = ((proj.x + 1) / 2) * W;
+      const y = ((1 - proj.y) / 2) * H;
+      if (!co.lw) co.lw = co.el.querySelector('.c-label').offsetWidth || 160;
+      const wantLeft = co.c.side === 'left' ? x - co.lw - 24 > 0 : x + co.lw + 24 > W;
+      if (wantLeft !== co.isLeft) {
+        co.isLeft = wantLeft;
+        co.el.classList.toggle('left', wantLeft);
       }
+      co.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      co.el.style.opacity = (co.op * vis).toFixed(3);
+      co.el.style.setProperty('--draw', co.op.toFixed(3));
+      co.last = 'on';
     }
+
+    // blot origin: the phone screen at the end of the trip
+    if (t > 6.3) {
+      proj.copy(lms[6].screen);
+      lms[6].tilt.localToWorld(proj);
+      proj.project(camera);
+      state.blotX = ((proj.x + 1) / 2) * W;
+      state.blotY = ((1 - proj.y) / 2) * H;
+    }
+
+    if (first) {
+      first = false;
+      onFirstFrame?.();
+    }
+    state.cpuMs = performance.now() - t0;
+    ladder(dt * 1000, performance.now());
+    state.speed = speed;
   }
 
-  const LATENCY = [12, 18, 41, 76];
-  function updateRoutes(u, active, now) {
-    if (!routeItems.length) return;
-    const on = u > 1.9 && u < 3.1;
-    if (!on) return;
-    if (active !== routeShown) {
-      routeShown = active;
-      routeItems.forEach((li, i) => li.classList.toggle('is-active', i === active));
-    }
-    if (now - routeStamp > 140) {
-      routeStamp = now;
-      const jitter = Math.round(Math.sin(now / 230) * 1.4 + Math.sin(now / 97) * 0.8);
-      routeItems.forEach((item, i) => {
-        const b = item.querySelector('[data-ms]');
-        if (!b) return;
-        b.textContent = i === active ? `${LATENCY[i] + jitter} ms` : `${LATENCY[i]} ms`;
-      });
-    }
-  }
-
-  // ---- render loop ----
-  function render() {
-    if (disposed) return;
-    const now = performance.now();
-    if (lastFrame) {
-      const dt = now - lastFrame;
-      if (dt < 500) {
-        frames++;
-        if (frames > 6) sumDt += dt;
-        evaluateLadder();
-      }
-    }
-    lastFrame = now;
-    const u = computeU();
-    update(u, now);
-    renderer.setRenderTarget(rt);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-    renderer.render(postScene, postCam);
-  }
-
-  let ladderStart = 0;
-  let ladderCount = 0;
-  function evaluateLadder() {
-    if (noLadder || ladderStage > 2) return;
-    if (!ladderStart && frames > 6) ladderStart = performance.now();
-    if (!ladderStart) return;
-    ladderCount++;
-    if (performance.now() - ladderStart < 2000) return;
-    const avg = sumDt / Math.max(1, ladderCount);
-    ladderStart = 0;
-    ladderCount = 0;
-    sumDt = 0;
-    frames = 0;
-    if (avg <= 40) {
-      ladderStage = 3; // good: stop measuring
-      return;
-    }
-    ladderStage++;
-    if (ladderStage === 1) {
-      quality = { cell: 1.45, dpr: 0.7 };
-      applySize();
-    } else {
-      fail();
-    }
-  }
-
-  function fail() {
-    teardown();
-  }
-
-  const tick = () => render();
-  function setActive(on) {
-    if (on === journeyActive || disposed) return;
-    journeyActive = on;
-    canvas.classList.toggle('is-off', !on);
-    if (on && !document.hidden) {
-      lastFrame = 0;
-      gsap.ticker.add(tick);
-    } else {
-      gsap.ticker.remove(tick);
-    }
-    if (!on) {
-      textDark = false;
-      root.classList.remove('ink-dark');
-    }
-  }
-  const onVisibility = () => {
-    if (!journeyActive) return;
-    if (document.hidden) gsap.ticker.remove(tick);
-    else {
-      lastFrame = 0;
-      gsap.ticker.add(tick);
-    }
+  const segs = lms.map((lm) => countSegments(lm.group));
+  return {
+    frame,
+    routes: ROUTES,
+    segments: segs,
+    switches: lms[5].count,
+    resize,
+    get quality() {
+      return { level, dpr, bloom: bloom.enabled };
+    },
   };
-  document.addEventListener('visibilitychange', onVisibility);
-
-  // ---- input ----
-  const onPointer = (e) => {
-    target.x = (e.clientX / window.innerWidth) * 2 - 1;
-    target.y = (e.clientY / window.innerHeight) * 2 - 1;
-  };
-  window.addEventListener('pointermove', onPointer, { passive: true });
-  let resizeTimer = 0;
-  const onResize = () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      applySize();
-      ScrollTrigger.refresh();
-    }, 120);
-  };
-  window.addEventListener('resize', onResize);
-
-  const onGoto = (e) => {
-    const i = e.detail.index;
-    e.preventDefault();
-    measure();
-    const y = tops[i] + heights[i] * 0.5 - window.innerHeight / 2;
-    if (lenis) lenis.scrollTo(y, { duration: 1.5 });
-    else window.scrollTo({ top: y, behavior: 'smooth' });
-  };
-  document.addEventListener('midad:goto', onGoto);
-
-  // ---- smooth scroll + scroll triggers ----
-  gsap.registerPlugin(ScrollTrigger);
-  const lenis = new Lenis({ anchors: true, autoRaf: false });
-  lenis.on('scroll', ScrollTrigger.update);
-  const lenisTick = (t) => lenis.raf(t * 1000);
-  gsap.ticker.add(lenisTick);
-  gsap.ticker.lagSmoothing(0);
-
-  // ---- go ----
-  const saved = nightStops.map((s) => s.getAttribute('data-theme'));
-  let trigger = null;
-  function teardown() {
-    if (disposed) return;
-    disposed = true;
-    gsap.ticker.remove(tick);
-    gsap.ticker.remove(lenisTick);
-    trigger?.kill();
-    ScrollTrigger.getAll().forEach((t) => t.kill());
-    lenis.destroy();
-    themeObserver.disconnect();
-    document.removeEventListener('visibilitychange', onVisibility);
-    document.removeEventListener('midad:goto', onGoto);
-    window.removeEventListener('pointermove', onPointer);
-    window.removeEventListener('resize', onResize);
-    clearTimeout(resizeTimer);
-    root.classList.remove('has-scene', 'ink-dark');
-    nightStops.forEach((s, i) => s.setAttribute('data-theme', saved[i]));
-    textEls.forEach((el, i) => {
-      if (el) {
-        el.style.opacity = '';
-        el.style.transform = '';
-      }
-      if (headEls[i]) headEls[i].style.transform = '';
-    });
-    scene.traverse((o) => {
-      o.geometry?.dispose?.();
-      const m = o.material;
-      if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
-    });
-    post.material.dispose();
-    post.geo.dispose();
-    atlas.dispose();
-    rt?.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
-  }
-
-  try {
-    measure();
-    setPalette();
-    applySize();
-    // first paint must work before we commit to the scene
-    update(computeU(), performance.now());
-    renderer.setRenderTarget(rt);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-    renderer.render(postScene, postCam);
-    if (renderer.getContext().isContextLost()) throw new Error('scene: context lost');
-
-    nightStops.forEach((s) => s.removeAttribute('data-theme'));
-    canvas.classList.add('is-off');
-    root.classList.add('has-scene');
-    root.classList.add('lenis');
-    // layout changed (tall stops): measure again
-    measure();
-    trigger = ScrollTrigger.create({
-      trigger: stops[0],
-      start: 'top bottom',
-      endTrigger: stops[N - 1],
-      end: 'bottom top',
-      onToggle: (self) => setActive(self.isActive),
-    });
-    setActive(trigger.isActive);
-    if (document.fonts?.ready) document.fonts.ready.then(() => !disposed && (measure(), ScrollTrigger.refresh()));
-  } catch (err) {
-    teardown();
-    throw err;
-  }
-  return teardown;
 }

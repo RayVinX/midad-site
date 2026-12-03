@@ -1,11 +1,11 @@
-// Light / night theme. Saved choice wins; otherwise follow the system preference.
+// Paper theme for the sections after the trip: light paper by default,
+// night paper on request. The choice is remembered.
 const KEY = 'midad-theme';
-const THEMES = ['light', 'night'];
 
 function readStored() {
   try {
     const value = localStorage.getItem(KEY);
-    return THEMES.includes(value) ? value : null;
+    return value === 'night' || value === 'light' ? value : null;
   } catch {
     return null;
   }
@@ -22,19 +22,13 @@ function writeStored(value) {
 export function initTheme() {
   const root = document.documentElement;
   const button = document.getElementById('theme-toggle');
-  const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-
-  const systemTheme = () => (systemDark.matches ? 'night' : 'light');
 
   const apply = (theme) => {
     root.setAttribute('data-theme', theme);
-    if (button) {
-      // The label names the action the button will perform.
-      button.textContent = theme === 'night' ? 'Light mode' : 'Dark mode';
-    }
+    if (button) button.textContent = theme === 'night' ? 'Light mode' : 'Dark mode';
   };
 
-  apply(readStored() || systemTheme());
+  apply(readStored() || 'light');
 
   if (button) {
     button.addEventListener('click', () => {
@@ -43,9 +37,4 @@ export function initTheme() {
       apply(next);
     });
   }
-
-  // Follow system changes only while the visitor has not chosen a theme.
-  systemDark.addEventListener('change', () => {
-    if (!readStored()) apply(systemTheme());
-  });
 }
