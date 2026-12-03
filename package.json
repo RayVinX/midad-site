@@ -1,0 +1,20 @@
+{
+  "name": "midad-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Midad product website, static build.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "shots": "node scripts/shots.mjs"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2",
+    "vite": "^8.4.1"
+  }
+}
